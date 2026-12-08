@@ -1,0 +1,50 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "invoice_id": {
+        "type": "keyword"
+      },
+      "invoice_date": {
+        "type": "date",
+        "format": "strict_date"
+      },
+      "product_id": {
+        "type": "keyword"
+      },
+      "product_category": {
+        "type": "keyword"
+      },
+      "description": {
+        "type": "text"
+      },
+      "country": {
+        "type": "keyword"
+      },
+      "quantity": {
+        "type": "integer",
+        "coerce": false
+      },
+      "unit_price_gbp": {
+        "type": "scaled_float",
+        "scaling_factor": 1000,
+        "coerce": false
+      },
+      "line_amount_gbp": {
+        "type": "scaled_float",
+        "scaling_factor": 1000,
+        "coerce": false
+      },
+      "line_type": {
+        "type": "keyword"
+      },
+      "quality_flags": {
+        "type": "keyword"
+      }
+    }
+  }
+}

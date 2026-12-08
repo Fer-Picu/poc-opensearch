@@ -1,0 +1,55 @@
+# Local testing only. Moto state is in-memory and resets on pod restart.
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+  namespace: catalog-search
+spec:
+  selector:
+    app: s3
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3
+  namespace: catalog-search
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: s3
+  template:
+    metadata:
+      labels:
+        app: s3
+    spec:
+      containers:
+        - name: moto
+          image: ghcr.io/getmoto/motoserver:5.2.7
+          env:
+            - name: S3_IGNORE_SUBDOMAIN_BUCKETNAME
+              value: 'true'
+          ports:
+            - containerPort: 5000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          startupProbe:
+            tcpSocket:
+              port: 5000
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 5000
+            periodSeconds: 10

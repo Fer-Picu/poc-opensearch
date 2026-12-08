@@ -1,24 +1,24 @@
-# Product catalog — OpenSearch PoC
+# Retail analytics — OpenSearch PoC
 
 ## Architecture at a glance
 
-The diagram shows the target local architecture. Status labels distinguish the
-running infrastructure from configured services and proposed components.
+The active dataset is UCI Online Retail, distributed through Hugging Face.
+The pipeline selects a full calendar month and stores one document per invoice line.
 
 ```mermaid
 flowchart TB
-    dataset["Amazon Reviews 2023 / McAuley Lab<br/>Product metadata sample — not downloaded"]
+    dataset["UCI Online Retail / Hugging Face<br/>January 2011 invoice lines"]
 
     subgraph machine["Your computer"]
         browser["Browser<br/>127.0.0.1:15601"]
         cli["kubectl — installed<br/>Context: kind-poc-opensearch"]
-        loader["Import script — proposed<br/>Validate fields and deduplicate by parent_asin"]
+        loader["Import script — implemented<br/>Project safe fields / stable source-row IDs"]
 
         subgraph docker["Docker"]
             subgraph cluster["kind: poc-opensearch — running / one node"]
                 api["Kubernetes API — running<br/>Manages workloads and storage"]
                 subgraph ns["Namespace: catalog-search — created"]
-                    s3[("S3 API emulator — pending selection<br/>Raw dataset files")]
+                    s3[("Moto S3 emulator — running<br/>Filtered sample / temporary storage")]
                     search["OpenSearch — running<br/>Search and aggregations / port 9200"]
                     dashboards["OpenSearch Dashboards — running<br/>Explore products and reports / port 5601"]
                     pvc[("OpenSearch PVC — bound<br/>5 GiB / local-path storage")]
@@ -28,9 +28,9 @@ flowchart TB
     end
 
     cli -->|"Manage through local API endpoint"| api
-    dataset -.->|"Download a small sample"| loader
-    loader -.->|"1. Save original files via S3 API"| s3
-    s3 -.->|"2. Read original files"| loader
+    dataset -.->|"Read pinned XLSX in memory / select month"| loader
+    loader -.->|"1. Save filtered sample via S3 API"| s3
+    s3 -.->|"2. Read filtered sample"| loader
     loader -.->|"3. Index documents via Bulk API / local port-forward 19200"| search
     browser -.->|"Local port-forward 15601 to 5601"| dashboards
     dashboards -.->|"Queries and aggregations via internal Service"| search
@@ -39,22 +39,19 @@ flowchart TB
     classDef running fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef configured fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef proposed fill:#fef3c7,stroke:#b45309,color:#78350f
-    class cli,api,search,dashboards,pvc running
-    class dataset,loader,s3 proposed
+    class cli,api,search,dashboards,pvc,s3,loader,dataset running
 ```
 
-**Legend:** green = installed/running; blue = configuration prepared; amber =
-pending/proposed. Dashed arrows describe data and access paths; dataset ingestion is still pending.
-The S3 emulator placement inside the cluster and the local import script are
-proposals; neither has been implemented.
+**Legend:** green = implemented/running. Arrows show the local data flow.
+The importer runs on the host through loopback port-forwards, not as a Kubernetes Job.
 
-1. **S3 stores the original files.** It provides an AWS-compatible API for the
-   ingestion experiment; OpenSearch does not automatically ingest an S3 bucket.
-2. **The importer prepares searchable documents.** It reads the stored sample,
-   validates and normalizes fields, then sends documents to OpenSearch.
-3. **OpenSearch indexes; Dashboards visualizes.** Dashboards queries OpenSearch
-   for price distributions, ratings and missing-field reports. It does not read
-   the original dataset directly from S3.
+1. **S3 stores filtered invoice lines.** Source records are filtered in memory;
+   the unfiltered original is never saved. Moto emulates S3 APIs but does not
+   reproduce AWS durability or enforce production-grade isolation.
+2. **The importer validates and indexes documents.** It checks the S3 round-trip
+   checksum, uses stable source-row document IDs and inspects every Bulk API result.
+3. **OpenSearch indexes; Dashboards queries.** Transactions are available in Dev Tools.
+   Discover configuration and visualization panels remain step 6, not implemented.
 
 Kubernetes runs and connects the containers; Docker hosts the kind node. This
 lab runs locally and makes no AWS deployment. Its OpenSearch data survives pod
@@ -64,8 +61,8 @@ outside this architecture until a second stage.
 ## Step 1: minimal local Kubernetes configuration
 
 One OpenSearch node and OpenSearch Dashboards, using official images
-pinned to OpenSearch 3.10.1 and Dashboards 3.10.0. No Elasticsearch, Logstash, Kibana, application backend, or AWS
-emulator in this stage. This is a local development configuration, not an AWS
+pinned to OpenSearch 3.10.1 and Dashboards 3.10.0. Moto Server 5.2.7 provides
+local S3 API emulation. No Elasticsearch, Logstash, Kibana or application backend. This is a local development configuration, not an AWS
 managed-service replica or production deployment.
 
 ### Prerequisites
@@ -131,7 +128,7 @@ curl --fail 'http://127.0.0.1:19200/_cluster/health?pretty'
 ```
 
 Expected: one node, status green or yellow, no red status. Index replicas cannot
-be allocated on a single node; the future sample index should use one primary
+be allocated on a single node; the lab indices use one primary
 shard and zero replicas. Dashboard objects persist in OpenSearch's PVC.
 
 Troubleshoot with `kubectl -n catalog-search describe pod opensearch-0`,
@@ -151,14 +148,14 @@ vm.max_map_count is 262144. kubectl client dry-run accepted all five application
 resources. OpenSearch 3.10.1 and Dashboards 3.10.0 are now deployed with both pods 1/1 Ready.
 OpenSearch cluster health and Dashboards `/api/status` both report green.
 `/app/dev_tools` returns HTTP 200 through the local port-forward. The PVC is Bound.
-S3 and product ingestion remain pending.
+Moto S3 is deployed. See the Online Retail validation below for the active dataset.
+The earlier Amazon index is retained as a separate experiment.
 
 ### Browser access and query console
 
 With the port-forward above running, open http://127.0.0.1:15601/app/dev_tools
 for the query console (no login in this local configuration). Run
-`GET _cluster/health` or `GET _cat/indices?v` with Ctrl+Enter. Product data has
-not been loaded yet. Restart the port-forward if its terminal/process stops.
+`GET _cluster/health` or `GET _cat/indices?v` with Ctrl+Enter. The active index is `online-retail-transactions-v1`. Restart the port-forward if its terminal/process stops.
 
 ### Image pull troubleshooting
 
@@ -178,82 +175,224 @@ kubectl -n catalog-search logs deployment/dashboards --tail=50
 
 A container that has never started has no application logs; inspect events first.
 
-## Step 2 proposal: inspect a small Amazon product sample
+## Online Retail ingestion
 
-Use **Amazon Reviews 2023, McAuley Lab**, starting with metadata from one category
-(e.g. Appliances), capped at 1,000 products for a pipeline smoke test. These are
-historical Amazon product data published by researchers, not a live Amazon feed.
-Do not download the full corpus yet. Verify access, dataset terms, actual field
-coverage and missing values before ingesting or redistributing it.
+Entry point: `scripts/ingest_retail.py`; index definition:
+`opensearch/online-retail-transactions-v1.json`. The importer adds a provenance `_meta`
+contract to the base mapping when creating the index. Let the importer create it.
 
-Candidate fields: parent_asin (document ID), title, main_category, categories,
-store, price, average_rating, rating_number. Inspect actual values before deciding
-mappings. Prices reflect the crawl date; missing prices must not become zero.
-Deduplicate by parent_asin. A first-N sample is biased and cannot represent Amazon.
+Source: Chen, D. (2015), **Online Retail**, UCI, CC BY 4.0,
+https://doi.org/10.24432/C5BW33. The Hugging Face mirror is
+https://huggingface.co/datasets/michaelmallari/online-retail.
+The script pins revision `b897d2684782baeffe51df8a1036fdce75c8ea45` and verifies the
+full XLSX SHA-256 before parsing. It reads the 23.7 MB workbook in memory and
+scans all source rows, selecting one complete month per run. The current lab
+covers January–June 2011 (`2011-01-01 <= date < 2011-07-01`).
+The source's first transaction that month is January 4; January 1–3 are not
+silently removed by a row limit. Historical data is not current sales activity.
 
-Initial dashboard questions:
+### Reproduce
 
-| Question | Report | Caveat |
+Run from the repository root with the cluster and OpenSearch running:
+
+```sh
+# Create .venv only if it does not exist.
+uv venv .venv
+uv pip sync --python .venv/bin/python requirements.lock
+kubectl --context kind-poc-opensearch apply -f k8s/s3.yaml
+kubectl --context kind-poc-opensearch -n catalog-search rollout status deployment/s3 --timeout=300s
+```
+
+Keep the S3 forward in a separate terminal, alongside the OpenSearch/Dashboards
+forwards above. Skip any forward already running on its local port.
+
+```sh
+kubectl --context kind-poc-opensearch -n catalog-search port-forward svc/s3 15000:5000 --address=127.0.0.1
+```
+
+```sh
+# Run sequentially; stop if any preparation or load fails.
+for month in 2011-01 2011-02 2011-03 2011-04 2011-05 2011-06; do
+  .venv/bin/python -m scripts.ingest_retail prepare --month "$month" &&
+  .venv/bin/python -m scripts.ingest_retail load --month "$month" || break
+done
+# Replaying the same sample replaces the same document IDs.
+.venv/bin/python -m scripts.ingest_retail load --month 2011-01
+.venv/bin/python -m pytest -q
+```
+
+Prepared files live under `data/online-retail/<month>/` (ignored by Git).
+S3 uses bucket `catalog-lab`, key
+`samples/online-retail/2011-01/transactions.jsonl`, plus a companion manifest.
+Each JSONL entry has an `id` and `document`; only `document` becomes OpenSearch
+`_source`. The manifest records source revision/checksum, transform version,
+month, counts, rejection reasons, quality flags and exact signed totals.
+
+### Minimum index and decisions
+
+One strict index, `online-retail-transactions-v1`, with one primary shard and no replicas.
+No separate customer, product or invoice indices are necessary for this exercise.
+
+| Field | Mapping | Meaning |
 | --- | --- | --- |
-| What does our sample contain? | Unique products by category/store | Store is not automatically a brand |
-| How complete is the catalog? | Percent missing price, title, category | Report denominators |
-| What price ranges appear? | Price histogram and median | USD at crawl time; not today's prices |
-| How are products rated? | Rating distribution and rating counts | Ratings are not sales |
-| Which products merit review? | High rating with a minimum rating count | Agree on threshold after inspection |
+| `invoice_id` | keyword | SHA-256 of a namespaced invoice number, for grouping lines |
+| `invoice_date` | date, strict_date | Source calendar date; time-of-day intentionally omitted |
+| `product_id` | keyword | Original stock code, including administrative codes |
+| `product_category` | keyword | Conservative analytical family derived from code/description; not native source data |
+| `description` | text | Product description; null when missing or contact-like |
+| `country` | keyword | Source country, for coarse grouping |
+| `quantity` | integer | Signed quantity as recorded |
+| `unit_price_gbp` | scaled_float, factor 1000 | Original price in GBP |
+| `line_amount_gbp` | scaled_float, factor 1000 | Quantity × unit price, calculated with Decimal |
+| `line_type` | keyword | Derived sale / cancellation / adjustment classification |
+| `quality_flags` | keyword array | Missing description, zero price, repeated line, etc. |
 
-Sales, revenue, margin, conversion and stock cannot be inferred from these fields.
-Time trends require review timestamps or repeated catalog snapshots; leave those
-for a subsequent step. No importer, mapping, data download or dashboard objects
-have been implemented yet.
+Amounts retain up to three decimal places, without silently rounding to pennies.
+The original January sample has prices with at most two decimals. The source does not
+specify a timezone: dates are retained for daily/monthly analysis, with no claim
+that the omitted transaction time was UTC. Use UTC for date-histogram boundaries
+and Dashboards display to avoid shifting date-only values to a previous day.
 
-## Next implementation steps: make product data queryable
+Classification rules (an explicit lab convention, not an audited accounting model):
 
-This is the agreed direction, not an implemented ingestion pipeline:
+- An invoice beginning with `C` is a `cancellation`, as documented by UCI.
+- Otherwise, a nonpositive quantity/price, an `A` invoice prefix, or a stock code
+  outside five digits plus up to two letters is an `adjustment`.
+- Other rows are `sale` lines. Codes such as POST, DOT and BANK CHARGES remain
+  visible as adjustments; this heuristic may also include legitimate special products.
+- Missing/contact-like descriptions become null and receive flags; valid numeric
+  lines are retained. Invalid required fields are rejected with reason counts.
+- Repeated projected business lines are flagged, not automatically deleted: the
+  source has no line identifier proving they are accidental duplicates. The
+  comparison uses retained fields/date, not CustomerID or time-of-day.
 
-1. Select and deploy a local S3 API emulator. Create a private lab bucket and
-   verify upload/download with a synthetic file. Use only disposable local
-   credentials, never real AWS credentials; keep credentials outside Git.
-2. Inspect a small product-metadata sample from one category and verify source
-   terms. Start with up to 1,000 products, not customer reviews. Inspect for
-   personal information before storing or indexing the sample. Keep only the
-   approved product fields; exclude reviewer identities, review text and contact
-   details. Public availability alone does not establish that data is nonsensitive.
-3. Store the approved sample in S3, retaining source URL, retrieval date, record
-   count and checksum for reproducibility. Exclude dataset contents from Git.
-4. Create `amazon-products-v1` with explicit field mappings: product identifier
-   and categories as keywords, title as searchable text, price/rating as numeric
-   values and rating count as an integer. Use one primary shard and zero replicas
-   for this single-node lab. Keep missing prices null rather than converting to zero.
-5. Implement a small importer: S3 read, field allowlist, validation, deduplication
-   by `parent_asin`, and batched Bulk API writes using that ID. Check each item's
-   response, report accepted/rejected counts without logging raw records, and
-   verify that reruns update products instead of duplicating them.
-6. Validate document counts and sample queries in Dev Tools. Create an index
-   pattern for `amazon-products-v1` without a time field: this catalog snapshot
-   is not a time series. Use Discover to inspect products, then build the first
-   three panels: product count, price distribution and missing-price percentage.
+Each `_id` hashes the fixed source checksum, worksheet name and source row number.
+Two identical-looking rows remain two documents; rerunning the same source does
+not append copies. Invoice hashes are pseudonymous grouping keys, not secure
+anonymization. A cancellation invoice is a separate document group; it is not
+linked automatically to the original purchase.
 
-Completion means the approved sample is retrievable from S3, indexed counts match
-accepted unique records, queries return products, and the three dashboard panels
-show those records. The importer must not claim success when bulk items fail.
+`CustomerID` is excluded from the processing projection and all saved/indexed data.
+The original XLSX is never saved or uploaded. Only filtered rows reach disk/S3;
+real AWS credentials are never read. Text pattern checks cannot certify that all
+free text is free of personal information. Samples and logs stay out of Git.
+
+### Failure handling and scope
+
+The loader validates fields, monetary arithmetic, IDs, checksum and counts before
+uploading, then validates the S3 round-trip. It checks every Bulk item and compares
+every indexed ID/field through `_mget`, plus counts and aggregate signed totals.
+An HTTP 200 response alone is not considered ingestion success.
+
+The index's `_meta` pins dataset, transformation version and source checksum,
+plus a `months` registry of sample checksums. New months extend this registry;
+a changed sample for an existing month or an incompatible mapping is refused.
+The original January-only metadata is migrated in place without deleting data.
+`prepare --month` supports complete source months December 2010–November 2011.
+Run loads sequentially: the registry is not a distributed concurrency lock.
+Each month is reserved before Bulk writes; registry membership alone does not
+prove completion. A successful `load-report.json` records verification of every
+source document, month-filtered count and signed totals by line type.
+Bulk failures may leave partial writes; replaying the same validated sample repairs
+those IDs. The loader does not remove extra records or delete indices.
+
+Moto stores S3 state in memory; pod restarts lose buckets. Rerun `load` using the
+saved filtered sample to restore S3 and verify OpenSearch. OpenSearch uses its own
+PVC. Its contents survive pod restarts, not deletion of the kind cluster.
+
+### Verified result (2026-12-08)
+
+| Month | Indexed invoice lines |
+| --- | ---: |
+| January 2011 | 35,147 |
+| February 2011 | 27,707 |
+| March 2011 | 36,748 |
+| April 2011 | 29,916 |
+| May 2011 | 37,030 |
+| June 2011 | 36,874 |
+| **Total** | **203,422** |
+
+- All selected rows retained; no rejected rows in these six months.
+- S3 checksums verified; every indexed document compared field-for-field, with
+  monthly count, quantity and signed GBP amount reconciled by line type.
+- Replaying January after loading all six months retained the same monthly counts.
+- Index green, one primary and zero replicas; approximately 58 MB at verification
+  (segment merges and replayed documents can change the physical size).
+- 32 tests passed, including legacy metadata migration, multiple-month contracts,
+  changed-sample rejection, month boundaries and privacy-field exclusion.
+- The earlier Amazon index still contains 1,000 documents.
+
+### Query the loaded invoice lines
+
+Open http://127.0.0.1:15601/app/dev_tools and run each request with Ctrl+Enter:
+
+```http
+GET retail-transactions-v1/_count
+
+GET retail-transactions-v1/_search
+{
+  "size": 5,
+  "sort": [{"invoice_date": "asc"}],
+  "query": {"term": {"line_type": "sale"}}
+}
+
+GET retail-transactions-v1/_search
+{
+  "size": 0,
+  "aggs": {
+    "by_type": {
+      "terms": {"field": "line_type"},
+      "aggs": {"signed_amount_gbp": {"sum": {"field": "line_amount_gbp"}}}
+    },
+    "by_month": {
+      "date_histogram": {"field": "invoice_date", "calendar_interval": "month", "time_zone": "UTC"},
+      "aggs": {"signed_amount_gbp": {"sum": {"field": "line_amount_gbp"}}}
+    }
+  }
+}
+```
+
+Counts are **invoice lines**, not orders or customers. Distinct `invoice_id` counts
+provide invoice groups; OpenSearch cardinality is approximate. Signed sums include
+adjustments/cancellations and are not proof of settled revenue or profit. For a
+sales-only view filter `line_type: sale` and review `quality_flags`; do not equate
+cancellation line percentage with an order cancellation rate.
+
+The saved index pattern `online-retail-transactions` and dashboard
+`Online Retail — evolución semanal` are available in Dashboards. Use
+`invoice_date` as the time field and an absolute January–June 2011 range; the
+default recent-time filter would show no data.
+
+### Earlier Amazon experiment
+
+`amazon-products-v1` and `scripts/ingest.py` are retained. That experiment holds
+1,000 filtered product records, not transactions. Do not combine its USD prices
+with Online Retail's GBP amounts. It can still be replayed independently with
+`.venv/bin/python scripts/ingest.py load`; its local data is under `data/appliances/`.
 
 Repository policy: commit code, manifests and documentation only. `.gitignore`
-excludes common credential files, local data folders and dataset formats; it is
-not a secret scanner. Review staged content before every commit. Do not commit
-kubeconfig, real credentials, downloaded datasets or raw execution logs.
+excludes common credential files and data folders; it is not a secret scanner.
+Do not commit kubeconfig, real credentials, datasets or raw execution logs.
 
 ## AWS scope: local API emulation confirmed
 
 The containers exercise the OpenSearch engine and dashboards. They do not emulate
 Amazon OpenSearch Service's control plane, IAM/SigV4, networking, backups or HA.
 The user confirmed that local AWS API emulation is required. The first
-service is S3 for the raw dataset, confirmed by the user.
-Next, evaluate an emulator and its current capabilities/licensing before adding
-its image. This requirement is not implemented by the current manifests.
+service is S3 for the filtered dataset, confirmed by the user.
+Moto Server (Apache-2.0) implements the S3 lab in `k8s/s3.yaml`. It is a test
+emulator, not a full AWS replica.
 A future EKS deployment and Amazon OpenSearch Service are distinct architectures.
 Confirm the target service's supported engine version before claiming compatibility.
 
 ## Sources
+
+- https://archive.ics.uci.edu/dataset/352/online+retail
+- https://huggingface.co/datasets/michaelmallari/online-retail
+
+- https://docs.getmoto.org/en/latest/docs/server_mode.html
+- https://github.com/getmoto/moto
+- https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/discussions/1
 
 - https://kind.sigs.k8s.io/docs/user/quick-start/
 - https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0
@@ -263,6 +402,5 @@ Confirm the target service's supported engine version before claiming compatibil
 - https://github.com/opensearch-project/opensearch-build/blob/main/docker/release/README.md
 - https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023
 
-Next discussion: select the S3 emulator;
-then inspect the sample and implement the ingestion steps above. ELK stays
-out of scope until the second stage.
+Next discussion: inspect invoice lines and agree on daily sales, cancellations
+and quality panels (step 6). ELK remains outside this stage.
