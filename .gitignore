@@ -1,0 +1,30 @@
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+.kube/
+.aws/
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+credentials
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Downloaded datasets, derived data and local runtime artifacts
+/data/
+/downloads/
+/artifacts/
+/local/
+*.jsonl
+*.jsonl.gz
+*.parquet
+*.log
+
+# Python tooling
+.venv/
+__pycache__/
+*.pyc
