@@ -383,6 +383,50 @@ Do not commit kubeconfig, real credentials, datasets or raw execution logs.
 
 The containers exercise the OpenSearch engine and dashboards. They do not emulate
 Amazon OpenSearch Service's control plane, IAM/SigV4, networking, backups or HA.
+
+## Product search API
+
+The transaction index is useful for analytics, but it repeats a product once per
+invoice line. The search demo builds a separate product projection: one document
+per product code, with its description, observed countries and first/last dates
+in the six loaded months. Countries mean that a sale was observed in the sample;
+they do not mean stock, shipping or current availability.
+
+Build and publish the projection after loading the monthly samples:
+
+```sh
+.venv/bin/python -m scripts.index_products
+```
+
+The writer creates a versioned index and switches the `online-retail-products`
+alias only after bulk writes, refresh and document count verification succeed.
+Previous snapshots are retained for rollback. It refuses to replace an alias it
+does not own and does not delete the transaction index.
+
+Run the read-only API locally:
+
+```sh
+.venv/bin/uvicorn search_api.main:app --host 127.0.0.1 --port 18000
+```
+
+Open http://127.0.0.1:18000/docs. Examples:
+
+```sh
+curl 'http://127.0.0.1:18000/products?q=tea&country=United%20Kingdom&limit=5'
+curl 'http://127.0.0.1:18000/products/47580'
+```
+
+`q` searches the description and gives an exact product-code match a higher
+score. `country` and `product_id` are exact filters. `offset` and `limit` are
+bounded for the demo; the API does not expose unbounded deep pagination. The
+service returns generic 503 errors when the backend is unavailable and exposes
+only `/health/live` and `/health/ready` for health checks. It is a local demo,
+without authentication, TLS or public hosting.
+
+This projection is the first search-oriented step for the ATG-style job brief:
+it demonstrates mappings, query construction, filters, deterministic ordering,
+versioned reindexing and a small REST boundary. It does not claim production
+relevance tuning, RabbitMQ-driven updates, observability or high availability.
 The user confirmed that local AWS API emulation is required. The first
 service is S3 for the filtered dataset, confirmed by the user.
 Moto Server (Apache-2.0) implements the S3 lab in `k8s/s3.yaml`. It is a test

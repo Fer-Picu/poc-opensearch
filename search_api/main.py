@@ -1,0 +1,134 @@
+"""Read-only search API. Run locally with uvicorn search_api.main:app."""
+from contextlib import asynccontextmanager
+import os
+from typing import Annotated
+from urllib.parse import quote
+
+import httpx
+from fastapi import FastAPI, HTTPException, Query, Request
+from pydantic import BaseModel
+
+from scripts.index_products import ALIAS
+from scripts.ingest import local_url
+
+
+class Product(BaseModel):
+    product_id: str
+    description: str
+    countries: list[str]
+    first_seen: str
+    last_seen: str
+    sale_line_count: int
+
+
+class Hit(BaseModel):
+    product: Product
+    score: float | None
+
+
+class SearchResult(BaseModel):
+    total: int
+    offset: int
+    limit: int
+    took_ms: int
+    items: list[Hit]
+
+
+def build_query(q, country, product_id, offset, limit):
+    filters = []
+    if country:
+        filters.append({'term': {'countries': country}})
+    if product_id:
+        filters.append({'term': {'product_id': product_id}})
+    query = {'bool': {'filter': filters}}
+    if q:
+        query['bool'].update({
+            'should': [
+                {'term': {'product_id': {'value': q.upper(), 'boost': 10}}},
+                {'match': {'description': {'query': q, 'operator': 'and'}}},
+            ], 'minimum_should_match': 1,
+        })
+    return {'query': query, 'from': offset, 'size': limit,
+            'track_total_hits': True, 'timeout': '2s',
+            'sort': [{'_score': 'desc'}, {'product_id': 'asc'}]}
+
+
+def create_app(client=None):
+    @asynccontextmanager
+    async def lifespan(app):
+        url = local_url(os.getenv('OPENSEARCH_URL', 'http://127.0.0.1:19200'))
+        app.state.search = client or httpx.Client(
+            base_url=url, timeout=httpx.Timeout(5, connect=2), trust_env=False)
+        try:
+            yield
+        finally:
+            if client is None:
+                app.state.search.close()
+
+    app = FastAPI(title='Online Retail Product Search', version='0.1.0',
+                  description='Search a historical product projection. Countries indicate '
+                  'observed sales, not stock or delivery availability. Local demo only.',
+                  lifespan=lifespan)
+
+    def upstream(request, method, path, *, missing_product=False, **kwargs):
+        try:
+            response = request.app.state.search.request(method, path, **kwargs)
+            if response.status_code == 404 and missing_product:
+                data = response.json()
+                if data.get('found') is False:
+                    raise HTTPException(404, 'Product not found')
+            response.raise_for_status()
+            data = response.json()
+            if data.get('timed_out') or data.get('_shards', {}).get('failed', 0):
+                raise HTTPException(503, 'Search temporarily unavailable')
+            return data
+        except (httpx.HTTPError, ValueError):
+            # Do not expose cluster URLs, backend errors or stack traces to clients.
+            raise HTTPException(503, 'Search temporarily unavailable') from None
+
+    @app.get('/health/live')
+    def live():
+        return {'status': 'ok'}
+
+    @app.get('/health/ready')
+    def ready(request: Request):
+        upstream(request, 'POST', f'/{ALIAS}/_search',
+                 json={'size': 0, 'timeout': '2s'})
+        return {'status': 'ready'}
+
+    @app.get('/products', response_model=SearchResult)
+    def products(
+        request: Request,
+        q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+        country: Annotated[str | None, Query(min_length=1, max_length=80,
+            description='Exact historical country name, e.g. United Kingdom')] = None,
+        product_id: Annotated[str | None, Query(pattern=r'^[A-Za-z0-9_ -]{1,30}$')] = None,
+        offset: Annotated[int, Query(ge=0, le=999)] = 0,
+        limit: Annotated[int, Query(ge=1, le=50)] = 10,
+    ):
+        if offset + limit > 1000:
+            raise HTTPException(422, 'Only the first 1000 results are available; refine your search')
+        if q is not None:
+            q = q.strip()
+            if not q:
+                raise HTTPException(422, 'Query must contain non-whitespace characters')
+        result = upstream(request, 'POST', f'/{ALIAS}/_search',
+                          params={'allow_partial_search_results': 'false'},
+                          json=build_query(q, country, product_id, offset, limit))
+        return {'total': result['hits']['total']['value'], 'offset': offset,
+                'limit': limit, 'took_ms': result['took'],
+                'items': [{'product': h['_source'], 'score': h.get('_score')}
+                          for h in result['hits']['hits']]}
+
+    @app.get('/products/{product_id}', response_model=Product)
+    def product(request: Request, product_id: str):
+        if len(product_id) > 30:
+            raise HTTPException(404, 'Product not found')
+        result = upstream(request, 'GET', f'/{ALIAS}/_doc/{quote(product_id, safe="")}',
+                          missing_product=True)
+        return result['_source']
+
+    return app
+
+
+app = create_app()
