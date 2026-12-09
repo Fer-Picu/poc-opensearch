@@ -1,5 +1,9 @@
 # Retail analytics — OpenSearch PoC
 
+Source code for a local lab; this repository does not host a public dashboard.
+
+Portfolio: https://fer-picu.github.io/#portfolio
+
 ## Architecture at a glance
 
 The active dataset is UCI Online Retail, distributed through Hugging Face.
@@ -51,7 +55,7 @@ The importer runs on the host through loopback port-forwards, not as a Kubernete
 2. **The importer validates and indexes documents.** It checks the S3 round-trip
    checksum, uses stable source-row document IDs and inspects every Bulk API result.
 3. **OpenSearch indexes; Dashboards queries.** Transactions are available in Dev Tools.
-   Discover configuration and visualization panels remain step 6, not implemented.
+   Discover and visualization panels can be configured manually; saved objects are not provisioned by this repository.
 
 Kubernetes runs and connects the containers; Docker hosts the kind node. This
 lab runs locally and makes no AWS deployment. Its OpenSearch data survives pod
@@ -327,16 +331,16 @@ PVC. Its contents survive pod restarts, not deletion of the kind cluster.
 Open http://127.0.0.1:15601/app/dev_tools and run each request with Ctrl+Enter:
 
 ```http
-GET retail-transactions-v1/_count
+GET online-retail-transactions-v1/_count
 
-GET retail-transactions-v1/_search
+GET online-retail-transactions-v1/_search
 {
   "size": 5,
   "sort": [{"invoice_date": "asc"}],
   "query": {"term": {"line_type": "sale"}}
 }
 
-GET retail-transactions-v1/_search
+GET online-retail-transactions-v1/_search
 {
   "size": 0,
   "aggs": {
@@ -359,7 +363,8 @@ sales-only view filter `line_type: sale` and review `quality_flags`; do not equa
 cancellation line percentage with an order cancellation rate.
 
 The saved index pattern `online-retail-transactions` and dashboard
-`Online Retail — evolución semanal` are available in Dashboards. Use
+`Online Retail — evolución semanal` were created manually in the original local lab.
+They are not exported or automatically installed by this repository. To explore your own load, use
 `invoice_date` as the time field and an absolute January–June 2011 range; the
 default recent-time filter would show no data.
 
