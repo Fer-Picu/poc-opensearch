@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!requirements-api.lock
+!search_api/
+!search_api/**
+search_api/__pycache__/
+search_api/**/*.pyc

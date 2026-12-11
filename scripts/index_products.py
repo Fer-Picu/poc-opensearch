@@ -14,7 +14,7 @@ import requests
 from scripts.ingest import check_bulk, local_url
 from scripts.ingest_retail import validate_sample
 
-ALIAS = 'online-retail-products'
+from search_api.config import ALIAS
 MAPPING = Path(__file__).resolve().parents[1] / 'opensearch/online-retail-products-v1.json'
 
 

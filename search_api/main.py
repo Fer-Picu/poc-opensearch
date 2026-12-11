@@ -1,6 +1,8 @@
 """Read-only search API. Run locally with uvicorn search_api.main:app."""
 from contextlib import asynccontextmanager
 import os
+import logging
+from time import perf_counter
 from typing import Annotated
 from urllib.parse import quote
 
@@ -8,8 +10,9 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from scripts.index_products import ALIAS
-from scripts.ingest import local_url
+from search_api.config import ALIAS, search_url
+
+logger = logging.getLogger("search_api")
 
 
 class Product(BaseModel):
@@ -56,7 +59,7 @@ def build_query(q, country, product_id, offset, limit):
 def create_app(client=None):
     @asynccontextmanager
     async def lifespan(app):
-        url = local_url(os.getenv('OPENSEARCH_URL', 'http://127.0.0.1:19200'))
+        url = search_url(os.getenv('OPENSEARCH_URL', 'http://127.0.0.1:19200'))
         app.state.search = client or httpx.Client(
             base_url=url, timeout=httpx.Timeout(5, connect=2), trust_env=False)
         try:
@@ -65,10 +68,24 @@ def create_app(client=None):
             if client is None:
                 app.state.search.close()
 
-    app = FastAPI(title='Online Retail Product Search', version='0.1.0',
+    app = FastAPI(title='Online Retail Product Search', version=os.getenv('APP_VERSION', 'dev'),
                   description='Search a historical product projection. Countries indicate '
                   'observed sales, not stock or delivery availability. Local demo only.',
                   lifespan=lifespan)
+
+    @app.middleware('http')
+    async def request_log(request, call_next):
+        start = perf_counter()
+        response = await call_next(request)
+        route = request.scope.get('route')
+        logger.info('route=%s status=%s duration_ms=%.1f',
+                    getattr(route, 'path', 'unmatched'), response.status_code,
+                    (perf_counter() - start) * 1000)
+        return response
+
+    @app.get('/version')
+    def version():
+        return {'version': app.version}
 
     def upstream(request, method, path, *, missing_product=False, **kwargs):
         try:
@@ -93,6 +110,7 @@ def create_app(client=None):
     @app.get('/health/ready')
     def ready(request: Request):
         upstream(request, 'POST', f'/{ALIAS}/_search',
+                 params={'allow_partial_search_results': 'false'},
                  json={'size': 0, 'timeout': '2s'})
         return {'status': 'ready'}
 
