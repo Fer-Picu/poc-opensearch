@@ -1,0 +1,45 @@
+name: Search contract CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - run: python -m pip install -r requirements.lock
+      - name: Unit and HTTP contracts
+        run: python -m pytest -q -m 'not integration'
+      - name: Start isolated OpenSearch
+        run: |
+          sudo sysctl -w vm.max_map_count=262144
+          docker run -d --name search-ci -p 127.0.0.1:19200:9200 \
+            -e discovery.type=single-node \
+            -e DISABLE_SECURITY_PLUGIN=true \
+            -e DISABLE_INSTALL_DEMO_CONFIG=true \
+            -e 'OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m' \
+            opensearchproject/opensearch:3.10.1
+          for attempt in $(seq 1 90); do
+            if curl -fsS 'http://127.0.0.1:19200/_cluster/health?wait_for_status=yellow&timeout=1s'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs search-ci
+          exit 1
+      - name: Synthetic real-backend integration
+        env:
+          OPENSEARCH_TEST_URL: http://127.0.0.1:19200
+        run: python -m pytest -q -m integration
+      - name: Backend diagnostics on failure
+        if: failure()
+        run: docker logs search-ci || true
+      - name: Remove CI container
+        if: always()
+        run: docker rm -f search-ci || true
