@@ -30,7 +30,9 @@ def install(dashboards_url, report):
         folder = Path('local/dashboard-backups'); folder.mkdir(parents=True, exist_ok=True)
         export = request('POST', '/api/saved_objects/_export', json={
             'objects': [{'type': 'dashboard', 'id': DASHBOARD}], 'includeReferencesDeep': True})
-        (folder / f'{run}.ndjson').write_text(export.text)
+        backup = folder / f'{run}.ndjson'
+        if not backup.exists():
+            backup.write_text(export.text)
         # Preserve the sales dashboard once, without overwriting an existing archive.
         archive = session.get(root + '/api/saved_objects/dashboard/online-retail-sales-archive', timeout=10)
         if archive.status_code == 404:
@@ -78,16 +80,20 @@ def install(dashboards_url, report):
             return {'type':'table','params':{'perPage':20,'showPartialRows':False,
                 'showMetricsAtAllLevels':False,'sort':{'columnIndex':None,'direction':None},
                 'showTotal':False,'totalFunc':'sum'},'aggs':aggs}
+        candidate_rows = [r for r in report['rows'] if r['variant'] == 'candidate']
+        case_count = len(candidate_rows)
+        negative_count = sum(r['expected_zero'] for r in candidate_rows)
+        k = candidate_rows[0]['k']
         markdown = f'''# Calidad de búsqueda · laboratorio
-**Ejecución:** `{run}` · **13 consultas**, top 10 · baseline: query v1 / snapshot anterior · candidate: multi_match / mapping v2.
+**Ejecución:** `{run}` · **{case_count} consultas**, top {k} · baseline: query v1 / snapshot anterior · candidate: multi_match / mapping v2.
 
-**MRR@10** = media de 1 / posición del primer producto esperado. Sólo consultas con producto esperado; los 2 controles negativos quedan fuera. Etiquetas propuestas por el desarrollador, pendientes de revisión humana; no son juicios exhaustivos ni tráfico real.
+**MRR@10** = media de 1 / posición del primer producto esperado. Sólo consultas con producto esperado; los {negative_count} controles negativos quedan fuera. Etiquetas propuestas por el desarrollador, pendientes de revisión humana; no son juicios exhaustivos ni tráfico real.
 
 **Passed** exige encontrar un producto esperado entre los primeros 10, o cero resultados si es un control negativo. **Zero results** se calcula sólo para consultas que deberían encontrar productos. Son métricas offline; no prueban calidad global ni rendimiento en producción.
 
 [Probar API / Swagger](http://127.0.0.1:18000/docs) · [Ventas anteriores (archivo)](/app/dashboards#/view/online-retail-sales-archive)
 
-**Catálogo histórico:** título y variantes observadas; colores derivados del título. Sin stock, marca o precio vigente. Logs y monitoreo quedan para la siguiente etapa.'''
+**Catálogo histórico:** título y variantes observadas; colores derivados del título. Sin stock, marca o precio vigente. Ejecución fija: el selector de tiempo no aplica; el buscador superior filtra esta evaluación. Logs y monitoreo quedan para después.'''
         panel('sq-context','Qué estamos evaluando', {'type':'markdown','params':{'markdown':markdown,'openLinksInNewTab':True},'aggs':[]},0,0,48,13)
         panel('sq-summary','Comparación · MRR@10 y casos aprobados',table([
             metric('1','avg','reciprocal_rank','MRR@10 (con objetivo)'),

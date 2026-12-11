@@ -118,3 +118,10 @@ Usar [Swagger](http://127.0.0.1:18000/docs) para búsquedas nuevas.
 
 Próximo paso acordado: logs y observabilidad, en una etapa posterior. El dashboard
 actual mide calidad offline; no se presenta como monitoreo de tráfico real.
+
+
+Verificación de entrega: 84 pruebas pasan (incluida integración real), pantalla
+inspeccionada en navegador y los 13 casos repetidos por HTTP sobre el Service de
+Kubernetes con igualdad de IDs y orden respecto al candidato. Readiness y Swagger
+responden 200. Imagen desplegada: `3d56981c2dba950c0a8911e770d05069d588a202`.
+Los conteos conservan 3.360 productos y 203.422 transacciones.

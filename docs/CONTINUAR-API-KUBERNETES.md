@@ -285,3 +285,15 @@ Guía reproducible y explicación de ECR/EKS/ECS/Fargate:
 Pendiente pedagógico: que Fernando recorra el ejercicio y explique los componentes.
 Pendiente técnico separado: CI remoto, prueba de imagen defectuosa (distinta del
 rollback de configuración ya probado), reemplazo manual de Pod y evaluación de carga.
+
+
+## Evolución posterior — calidad de búsqueda, 11/12/2026
+
+Por pedido de Fernando se priorizó mapping/analyzer, campos de catálogo,
+`multi_match`, evaluación y reemplazo de la pantalla dentro de OpenSearch
+Dashboards. Implementado y validado en [SEARCH-QUALITY.md](SEARCH-QUALITY.md).
+La API desplegada usa la imagen del commit `3d56981c2dba950c0a8911e770d05069d588a202`.
+84 pruebas pasan; los 13 casos también se verificaron por HTTP a través del
+Service y coinciden con la evaluación directa. Swagger y readiness devuelven 200.
+Se conservan 3.360 productos y 203.422 transacciones; el índice anterior y el
+dashboard de ventas están preservados. La siguiente etapa sigue siendo logs.

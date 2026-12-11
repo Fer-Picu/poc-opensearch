@@ -43,6 +43,10 @@ def test_real_mapping_analyzer_search_filters_and_alias(monkeypatch):
                 request('PUT', f'/{name}/_doc/{code}', json=dict(
                     product_id=code, description=text, title=text, description_variants=[text], countries=countries,
                     first_seen='2011-01-01', last_seen='2011-01-02', sale_line_count=1))
+            request('PUT', f'/{name}/_doc/AB123', json=dict(
+                product_id='AB123', description='GREEN DISH', title='GREEN DISH',
+                description_variants=['EMERALD VESSEL'], colors=['amber'], countries=['France'],
+                first_seen='2011-01-01', last_seen='2011-01-02', sale_line_count=1))
             request('POST', f'/{name}/_refresh')
             request('POST', '/_aliases', json={'actions': [
                 {'add': {'index': name, 'alias': alias}}]})
@@ -53,7 +57,9 @@ def test_real_mapping_analyzer_search_filters_and_alias(monkeypatch):
                     ({'q': 'blue tea'}, ['10001']), ({'q': 'blue cups'}, ['10001']), ({'q': '10002'}, ['10002']),
                     ({'q': 'tea', 'country': 'France'}, ['10001']),
                     ({'product_id': '10001', 'country': 'Spain'}, []),
-                    ({'q': 'tea', 'offset': 1, 'limit': 1}, ['10002'])]:
+                    ({'q': 'tea', 'offset': 1, 'limit': 1}, ['10002']),
+                    ({'q': 'emerald vessels'}, ['AB123']), ({'q': 'amber'}, ['AB123']),
+                    ({'q': 'ab123'}, ['AB123'])]:
                     response = client.get('/products', params=params)
                     assert response.status_code == 200, response.text
                     assert [h['product']['product_id'] for h in response.json()['items']] == expected
