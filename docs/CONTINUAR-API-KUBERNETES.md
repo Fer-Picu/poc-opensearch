@@ -252,3 +252,36 @@ Comandos, capas de prueba y ejercicio: [HITO-1-VALIDACION.md](HITO-1-VALIDACION.
 El cierre pedagógico requiere que Fernando ejecute el ejercicio y explique el
 resultado. Los hitos 2–4 y eventos siguen pendientes; esta evidencia no acredita
 una API desplegada en Kubernetes.
+
+
+## Prioridad actual y despliegue validado — 11/12/2026
+
+Fernando priorizó explícitamente API en Kubernetes y comprensión del crecimiento
+hacia AWS; CI no bloquea esta entrega. Esta sección actualiza el estado histórico
+del hito 1 descrito arriba.
+
+Confirmado: imagen construida desde `5d227483cc53bfc79e0c9bc89b9adfa5d7b739a7`,
+cargada en kind y Deployment disponible en `catalog-search`. Proceso con UID 10001,
+filesystem de sólo lectura, dependencias de API separadas de XLSX/S3 e importadores
+que conservan su restricción loopback. Backend interno `http://opensearch:9200`.
+
+Swagger devolvió HTTP 200 a través del Service en `127.0.0.1:18000`; la consulta
+`tea` devolvió 52 resultados. El Uvicorn anterior del host se detuvo. El port-forward
+de OpenSearch para administración puede seguir activo, pero no participa del
+recorrido de consultas de esta API. `/version` expone el commit de la imagen.
+
+Falla controlada: se desplegó temporalmente una réplica con backend
+`http://127.0.0.1:1`. Liveness 200 y readiness 503; la réplica anterior siguió
+atendiendo. `rollout undo` restauró la plantilla sana y el rollout terminó bien.
+No se detuvo OpenSearch ni se modificaron sus índices.
+
+80 pruebas pasaron, incluida integración real. Consumo puntual del contenedor:
+65.683.456 bytes en memory.current (aproximadamente 62,6 MiB); CPU acumulada
+3.108.229 microsegundos, sin throttling en esa muestra. No es un benchmark de
+capacidad. Metrics Server no está instalado; `kubectl top` no está disponible.
+
+Guía reproducible y explicación de ECR/EKS/ECS/Fargate:
+[API-KUBERNETES.md](API-KUBERNETES.md). AWS y worker de eventos no se desplegaron.
+Pendiente pedagógico: que Fernando recorra el ejercicio y explique los componentes.
+Pendiente técnico separado: CI remoto, prueba de imagen defectuosa (distinta del
+rollback de configuración ya probado), reemplazo manual de Pod y evaluación de carga.

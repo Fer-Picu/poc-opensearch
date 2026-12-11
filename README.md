@@ -4,6 +4,15 @@ Source code for a local lab; this repository does not host a public dashboard.
 
 Portfolio: https://fer-picu.github.io/#portfolio
 
+## Search API in Kubernetes
+
+The API now runs as a non-root container in the local kind cluster. Start here:
+[run, diagnose and understand the AWS path](docs/API-KUBERNETES.md).
+Build and deploy with `./scripts/deploy_api.sh`, then access Swagger through
+`kubectl --context kind-poc-opensearch -n catalog-search port-forward --address 127.0.0.1 service/search-api 18000:8000`.
+The API uses `http://opensearch:9200` inside Kubernetes; no host OpenSearch tunnel
+is needed for its queries. CI is separate from this manual deployment.
+
 ## Architecture at a glance
 
 The active dataset is UCI Online Retail, distributed through Hugging Face.
@@ -22,6 +31,7 @@ flowchart TB
             subgraph cluster["kind: poc-opensearch — running / one node"]
                 api["Kubernetes API — running<br/>Manages workloads and storage"]
                 subgraph ns["Namespace: catalog-search — created"]
+                    queryapi["FastAPI search API — Deployment / port 8000"]
                     s3[("Moto S3 emulator — running<br/>Filtered sample / temporary storage")]
                     search["OpenSearch — running<br/>Search and aggregations / port 9200"]
                     dashboards["OpenSearch Dashboards — running<br/>Explore products and reports / port 5601"]
@@ -31,6 +41,8 @@ flowchart TB
         end
     end
 
+    browser -->|"API port-forward 18000"| queryapi
+    queryapi -->|"Internal Service / product alias"| search
     cli -->|"Manage through local API endpoint"| api
     dataset -.->|"Read pinned XLSX in memory / select month"| loader
     loader -.->|"1. Save filtered sample via S3 API"| s3
@@ -66,7 +78,7 @@ outside this architecture until a second stage.
 
 One OpenSearch node and OpenSearch Dashboards, using official images
 pinned to OpenSearch 3.10.1 and Dashboards 3.10.0. Moto Server 5.2.7 provides
-local S3 API emulation. No Elasticsearch, Logstash, Kibana or application backend. This is a local development configuration, not an AWS
+local S3 API emulation. The search API is deployed separately with `k8s/search-api.yaml`. No Elasticsearch, Logstash or Kibana. This is a local development configuration, not an AWS
 managed-service replica or production deployment.
 
 ### Prerequisites
@@ -235,7 +247,7 @@ month, counts, rejection reasons, quality flags and exact signed totals.
 ### Minimum index and decisions
 
 One strict index, `online-retail-transactions-v1`, with one primary shard and no replicas.
-No separate customer, product or invoice indices are necessary for this exercise.
+A separate product snapshot and alias support the search API; transaction analytics continue using this index.
 
 | Field | Mapping | Meaning |
 | --- | --- | --- |
@@ -403,7 +415,7 @@ alias only after bulk writes, refresh and document count verification succeed.
 Previous snapshots are retained for rollback. It refuses to replace an alias it
 does not own and does not delete the transaction index.
 
-Run the read-only API locally:
+For optional host-only development (stop the API port-forward first if using the same port):
 
 ```sh
 .venv/bin/uvicorn search_api.main:app --host 127.0.0.1 --port 18000
@@ -420,7 +432,7 @@ curl 'http://127.0.0.1:18000/products/47580'
 score. `country` and `product_id` are exact filters. `offset` and `limit` are
 bounded for the demo; the API does not expose unbounded deep pagination. The
 service returns generic 503 errors when the backend is unavailable and exposes
-only `/health/live` and `/health/ready` for health checks. It is a local demo,
+`/health/live` and `/health/ready` for health checks, plus `/version` for the image commit. It is a local demo,
 without authentication, TLS or public hosting.
 
 This projection is the first search-oriented step for the ATG-style job brief:
@@ -451,5 +463,4 @@ Confirm the target service's supported engine version before claiming compatibil
 - https://github.com/opensearch-project/opensearch-build/blob/main/docker/release/README.md
 - https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023
 
-Next discussion: inspect invoice lines and agree on daily sales, cancellations
-and quality panels (step 6). ELK remains outside this stage.
+Next learning step: follow a search through the API Service and internal OpenSearch Service, then practice rollback using `docs/API-KUBERNETES.md`. AWS deployment and event-driven indexing remain future stages.
