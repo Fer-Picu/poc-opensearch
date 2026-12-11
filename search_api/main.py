@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from search_api.config import ALIAS, search_url
 
@@ -22,6 +22,12 @@ class Product(BaseModel):
     first_seen: str
     last_seen: str
     sale_line_count: int
+    title: str | None = None
+    description_variants: list[str] = Field(default_factory=list)
+    colors: list[str] = Field(default_factory=list)
+    description_variant_count: int | None = None
+    catalog_source: str | None = None
+    colors_source: str | None = None
 
 
 class Hit(BaseModel):
@@ -47,8 +53,13 @@ def build_query(q, country, product_id, offset, limit):
     if q:
         query['bool'].update({
             'should': [
-                {'term': {'product_id': {'value': q.upper(), 'boost': 10}}},
-                {'match': {'description': {'query': q, 'operator': 'and'}}},
+                {'term': {'product_id': {'value': q, 'boost': 20}}},
+                {'term': {'product_id.folded': {'value': q.lower(), 'boost': 10}}},
+                {'multi_match': {'query': q, 'type': 'best_fields',
+                    'fields': ['title^4', 'title.literal^2', 'description_variants^2', 'colors.text'],
+                    'operator': 'and', 'tie_breaker': 0.1}},
+                # Allows API rollback/rolling upgrades while a v1 alias is still active.
+                {'match': {'description': {'query': q, 'operator': 'and', 'boost': 0.5}}},
             ], 'minimum_should_match': 1,
         })
     return {'query': query, 'from': offset, 'size': limit,

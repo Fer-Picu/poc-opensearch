@@ -99,3 +99,34 @@ def test_alias_switch_only_after_complete_verified_snapshot(monkeypatch, failure
             {'add': {'index': report['index'], 'alias': publisher.ALIAS}}]
         assert report['previous_indices_retained'] == [old]
     assert not any(method == 'DELETE' for method, _, _ in calls)
+
+
+def test_catalog_fields_are_derived_from_validated_descriptions(tmp_path):
+    records = [sanitize_row(row(Description='BLUE COFFEE MUG'), 'Online Retail', 2)]
+    product = publisher.build_products([write_sample(tmp_path / 'sample', records)])[0][0]
+    assert product['title'] == 'BLUE COFFEE MUG'
+    assert product['colors'] == ['blue']
+    assert product['description_variants'] == ['BLUE COFFEE MUG']
+    assert product['description_variant_count'] == 1
+    assert product['catalog_source'] == 'historical_sales_projection'
+    assert 'price' not in product and 'stock' not in product
+
+
+def test_failed_evaluation_prevents_alias_switch(monkeypatch):
+    from unittest.mock import MagicMock
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.get.return_value.status_code = 404
+    def request(method, url, **kwargs):
+        response = Mock()
+        response.json.return_value = (
+            {'errors': False, 'items': [{'index': {'status': 201}}]} if url.endswith('/_bulk')
+            else {'count': 1} if url.endswith('/_count') else {})
+        return response
+    session.request.side_effect = request
+    monkeypatch.setattr(publisher.requests, 'Session', lambda: session)
+    def reject(index, previous):
+        raise ValueError('quality gate failed')
+    with pytest.raises(ValueError, match='quality gate failed'):
+        publisher.publish([{'product_id': '10001'}], [], 'http://127.0.0.1:19200', reject)
+    assert not any(call.args[1].endswith('/_aliases') for call in session.request.call_args_list)

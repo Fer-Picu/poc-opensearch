@@ -35,10 +35,13 @@ def test_real_mapping_analyzer_search_filters_and_alias(monkeypatch):
             tokens = request('POST', f'/{name}/_analyze', json={
                 'field': 'description', 'text': 'Blue TEA cup'})['tokens']
             assert [t['token'] for t in tokens] == ['blue', 'tea', 'cup']
+            analyzed = request('POST', f'/{name}/_analyze', json={
+                'field': 'title', 'text': 'CAFÉ Cups bowls bags'})['tokens']
+            assert [t['token'] for t in analyzed] == ['cafe', 'cup', 'bowl', 'bag']
             for code, text, countries in [('10001', 'BLUE TEA CUP', ['France']),
                                            ('10002', 'RED TEA CUP', ['Spain'])]:
                 request('PUT', f'/{name}/_doc/{code}', json=dict(
-                    product_id=code, description=text, countries=countries,
+                    product_id=code, description=text, title=text, description_variants=[text], countries=countries,
                     first_seen='2011-01-01', last_seen='2011-01-02', sale_line_count=1))
             request('POST', f'/{name}/_refresh')
             request('POST', '/_aliases', json={'actions': [
@@ -47,7 +50,7 @@ def test_real_mapping_analyzer_search_filters_and_alias(monkeypatch):
             with TestClient(main.create_app(backend)) as client:
                 assert client.get('/health/ready').status_code == 200
                 for params, expected in [({'q': 'tea'}, ['10001', '10002']),
-                    ({'q': 'blue tea'}, ['10001']), ({'q': '10002'}, ['10002']),
+                    ({'q': 'blue tea'}, ['10001']), ({'q': 'blue cups'}, ['10001']), ({'q': '10002'}, ['10002']),
                     ({'q': 'tea', 'country': 'France'}, ['10001']),
                     ({'product_id': '10001', 'country': 'Spain'}, []),
                     ({'q': 'tea', 'offset': 1, 'limit': 1}, ['10002'])]:

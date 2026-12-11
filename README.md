@@ -4,6 +4,13 @@ Source code for a local lab; this repository does not host a public dashboard.
 
 Portfolio: https://fer-picu.github.io/#portfolio
 
+## Search quality
+
+The main OpenSearch dashboard now compares baseline and candidate search quality:
+[runbook, mapping and evaluation](docs/SEARCH-QUALITY.md). The historical sales
+dashboard is archived, not deleted. Product snapshot v2 adds a custom analyzer,
+catalog fields and multi_match queries; logs/monitoring are a later stage.
+
 ## Search API in Kubernetes
 
 The API now runs as a non-root container in the local kind cluster. Start here:

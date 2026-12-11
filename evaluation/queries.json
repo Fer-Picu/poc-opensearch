@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "judgment_source": "Developer-authored known-item checks against observed product descriptions; pending Fernando review. Not exhaustive relevance labels or real traffic.",
+  "k": 10,
+  "cases": [
+    {"id":"sku-exact","kind":"exact_code","q":"47580","relevant_ids":["47580"]},
+    {"id":"sku-case","kind":"code_case","q":"85123a","relevant_ids":["85123A"]},
+    {"id":"coffee-set","kind":"text","q":"kensington coffee set","relevant_ids":["20748"]},
+    {"id":"tea-cosy","kind":"text","q":"tea cosy blue stripe","relevant_ids":["22308"]},
+    {"id":"red-coffee-mug","kind":"text","q":"red polkadot coffee mug","relevant_ids":["21398"]},
+    {"id":"plural-mugs","kind":"plural","q":"red polkadot coffee mugs","relevant_ids":["21398"]},
+    {"id":"plural-bowls","kind":"plural","q":"blue polkadot bowls","relevant_ids":["20675","21393"]},
+    {"id":"plural-bags","kind":"plural","q":"woodland lunch bags","relevant_ids":["20726"]},
+    {"id":"accent","kind":"accent","q":"réd polkadot coffee mug","relevant_ids":["21398"]},
+    {"id":"white-lantern","kind":"text","q":"white metal lantern","relevant_ids":["71053"]},
+    {"id":"country-positive","kind":"filter","q":"47580","country":"United Kingdom","relevant_ids":["47580"]},
+    {"id":"country-negative","kind":"negative_control","q":"47580","country":"France","expect_zero":true},
+    {"id":"unknown-query","kind":"negative_control","q":"zzzxnonexistentcatalogitem","expect_zero":true}
+  ]
+}

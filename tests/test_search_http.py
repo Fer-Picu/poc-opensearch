@@ -5,7 +5,7 @@ from contextlib import contextmanager
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from search_api.main import create_app
+from search_api.main import create_app, Product
 
 PRODUCT = dict(product_id='10001', description='BLUE TEA CUP', countries=['France'],
                first_seen='2011-01-01', last_seen='2011-01-02', sale_line_count=2)
@@ -33,14 +33,14 @@ def test_search_filters_pagination_and_partial_policy():
         assert (body['from'], body['size']) == (10, 5)
         assert body['query']['bool']['filter'] == [
             {'term': {'countries': 'France'}}, {'term': {'product_id': '10001'}}]
-        assert body['query']['bool']['should'][1]['match']['description']['query'] == 'tea'
+        assert body['query']['bool']['should'][2]['multi_match']['query'] == 'tea'
         return httpx.Response(200, json=result())
     with api(backend) as client:
         response = client.get('/products', params=dict(q=' tea ', country='France',
                               product_id='10001', offset=10, limit=5))
         assert response.status_code == 200
         assert response.json() == dict(total=1, offset=10, limit=5, took_ms=3,
-                                      items=[{'product': PRODUCT, 'score': 1.0}])
+                                      items=[{'product': Product(**PRODUCT).model_dump(), 'score': 1.0}])
 
 
 def test_empty_search():
@@ -105,4 +105,4 @@ def test_product_lookup_distinguishes_missing_product_from_missing_index(status,
         response = client.get('/products/10001')
         assert response.status_code == expected
         if expected == 200:
-            assert response.json() == PRODUCT
+            assert response.json() == Product(**PRODUCT).model_dump()

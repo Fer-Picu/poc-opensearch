@@ -1,0 +1,102 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "filter": {
+        "catalog_stemmer": {
+          "type": "stemmer",
+          "language": "minimal_english"
+        }
+      },
+      "analyzer": {
+        "catalog_text": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "asciifolding",
+            "catalog_stemmer"
+          ]
+        }
+      },
+      "normalizer": {
+        "catalog_keyword": {
+          "type": "custom",
+          "filter": [
+            "lowercase",
+            "asciifolding"
+          ]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "product_id": {
+        "type": "keyword",
+        "fields": {
+          "folded": {
+            "type": "keyword",
+            "normalizer": "catalog_keyword"
+          }
+        }
+      },
+      "description": {
+        "type": "text",
+        "analyzer": "standard"
+      },
+      "countries": {
+        "type": "keyword"
+      },
+      "first_seen": {
+        "type": "date",
+        "format": "strict_date"
+      },
+      "last_seen": {
+        "type": "date",
+        "format": "strict_date"
+      },
+      "sale_line_count": {
+        "type": "integer"
+      },
+      "title": {
+        "type": "text",
+        "analyzer": "catalog_text",
+        "fields": {
+          "raw": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "literal": {
+            "type": "text",
+            "analyzer": "standard"
+          }
+        }
+      },
+      "description_variants": {
+        "type": "text",
+        "analyzer": "catalog_text"
+      },
+      "colors": {
+        "type": "keyword",
+        "fields": {
+          "text": {
+            "type": "text",
+            "analyzer": "catalog_text"
+          }
+        }
+      },
+      "description_variant_count": {
+        "type": "integer"
+      },
+      "catalog_source": {
+        "type": "keyword"
+      },
+      "colors_source": {
+        "type": "keyword"
+      }
+    }
+  }
+}
