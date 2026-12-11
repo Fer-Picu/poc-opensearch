@@ -135,3 +135,47 @@ El siguiente crecimiento funcional puede ser un worker de indexación separado:
 API para lecturas, cola para eventos y worker para escrituras. Se escala cada
 proceso por su propia carga. Primero resolver duplicados, orden y reintentos;
 no agregar una cola sólo para sumar un servicio. Esta etapa sigue pendiente.
+
+## Recorrido práctico con las métricas del dashboard
+
+Revisión viva del 11/12/2026: el dashboard `Online Retail — evolución semanal`
+contiene un panel de suma de `line_amount_gbp`, agrupada por semana y
+`product_category`, filtrando `line_type: sale`. Guarda el rango enero–junio de
+2011. No contiene métricas operativas de FastAPI.
+
+1. Abrir [Swagger](http://127.0.0.1:18000/docs), ejecutar `/products` con `q=tea`
+   y `limit=3`. `total=52` cuenta productos que coinciden; no ventas ni facturas.
+2. Observar el log de esa ruta:
+   `kubectl --context kind-poc-opensearch -n catalog-search logs deployment/search-api --since=2m | grep 'route=/products '`.
+   El status y `duration_ms` describen la operación de la API.
+3. Abrir [el dashboard](http://127.0.0.1:15601/app/dashboards#/view/online-retail-weekly-sales-category).
+   Mantener enero–junio de 2011. Su consulta va desde Dashboards a OpenSearch,
+   sin pasar por FastAPI. No esperar que una búsqueda en Swagger aumente ventas.
+
+Valores comprobados por agregación directa en ese período:
+
+| Clasificación de línea | Cantidad de líneas | Suma de importes GBP |
+| --- | ---: | ---: |
+| sale | 197.408 | 3.868.017,820 |
+| cancellation | 3.766 | -353.726,610 |
+| adjustment | 2.248 | 134.702,531 |
+| Total | 203.422 | 3.648.993,741 |
+
+Son importes históricos del dataset, no ingresos cobrados ni beneficio.
+Las cancelaciones cuentan líneas, no pedidos completos cancelados. El panel
+actual muestra sólo `sale`; por eso no debe reconciliarse con la suma de las tres
+clasificaciones sin aplicar el mismo filtro.
+
+**Problema confirmado:** 1.623 líneas `sale` cuya descripción contiene COFFEE
+figuran como categoría `fees`, por la coincidencia de FEE dentro de COFFEE en
+`scripts/ingest_retail.py`. Por ejemplo, KENSINGTON COFFEE SET. El total monetario
+no cambia, pero el desglose por categorías no es fiable hasta corregir y migrar
+los datos de forma controlada. Esta revisión no alteró índices ni paneles.
+
+**Muestra operativa puntual:** la búsqueda devolvió HTTP 200, 52 coincidencias y
+3 elementos; cliente 65,5 ms, middleware FastAPI 15,6 ms y OpenSearch `took_ms=6`.
+La duración del cliente incluye transporte y port-forward; el middleware mide
+hasta obtener la respuesta de la aplicación, no toda la entrega al cliente.
+No se puede obtener un percentil p95, tasa de errores o capacidad a partir de
+esta única petición. Los logs existen, pero no se están recolectando en un
+backend de métricas ni visualizando en el dashboard actual.
