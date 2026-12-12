@@ -91,7 +91,7 @@ def story_panels(report, titles):
     add('intro', 'Qué cambió en el buscador', f'''## ¿Encontramos el producto que buscábamos?
 **Mejoras: {len(improved)} consultas. Retrocesos: {len(regressed)}.** Recuperamos {empty_recovered} búsquedas que antes no devolvían nada.
 
-Prueba guardada: **{len(pairs)} consultas elegidas**, no tráfico real. Antes = búsqueda v1; ahora = v2. Los ejemplos de abajo explican la diferencia.''', 0, 0, 48, 7)
+Prueba guardada: **{len(pairs)} consultas elegidas**, no tráfico real. Antes = búsqueda v1; ahora = v2.''', 0, 0, 48, 7)
     add('improved', 'Mejoras comprobadas', f'''# {len(improved)}
 **consultas mejoraron**
 
@@ -99,7 +99,7 @@ Prueba guardada: **{len(pairs)} consultas elegidas**, no tráfico real. Antes = 
     add('regressed', 'Para revisar', f'''# {len(regressed)}
 **casos para revisar**
 
-El producto esperado bajó de posición o dejó de cumplir el control.''', 16, 7, 16, 8)
+Producto esperado más abajo o ausente.''', 16, 7, 16, 8)
     add('found', 'Productos esperados encontrados', f'''# {found_after} / {len(targets)}
 **productos esperados en top {k}**
 
