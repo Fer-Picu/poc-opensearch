@@ -4,12 +4,14 @@ Source code for a local lab; this repository does not host a public dashboard.
 
 Portfolio: https://fer-picu.github.io/#portfolio
 
-## Search quality
+## Business dashboard
 
-The main OpenSearch dashboard now compares baseline and candidate search quality:
-[runbook, mapping and evaluation](docs/SEARCH-QUALITY.md). The historical sales
-dashboard is archived, not deleted. Product snapshot v2 adds a custom analyzer,
-catalog fields and multi_match queries; logs/monitoring are a later stage.
+The main OpenSearch dashboard shows historical sales, cancellations, monthly trends,
+and leading products/countries. Figures query the transaction index and follow the
+selected time range. See [definitions and reproduction](docs/BUSINESS-DASHBOARD.md).
+Search quality remains in separate archived views:
+[runbook, mapping and evaluation](docs/SEARCH-QUALITY.md). Product snapshot v2 adds
+an analyzer, catalog fields and multi_match queries. Logs/telemetry are deferred.
 
 ## Search API in Kubernetes
 
@@ -383,7 +385,8 @@ cancellation line percentage with an order cancellation rate.
 
 The saved index pattern `online-retail-transactions` and dashboard
 `Online Retail — evolución semanal` were created manually in the original local lab.
-They are not exported or automatically installed by this repository. To explore your own load, use
+The current replacement is installed with `python -m scripts.business_dashboard`;
+see [the business dashboard guide](docs/BUSINESS-DASHBOARD.md). To explore your own load, use
 `invoice_date` as the time field and an absolute January–June 2011 range; the
 default recent-time filter would show no data.
 

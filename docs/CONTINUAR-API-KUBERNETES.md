@@ -297,3 +297,12 @@ La API desplegada usa la imagen del commit `3d56981c2dba950c0a8911e770d05069d588
 Service y coinciden con la evaluación directa. Swagger y readiness devuelven 200.
 Se conservan 3.360 productos y 203.422 transacciones; el índice anterior y el
 dashboard de ventas están preservados. La siguiente etapa sigue siendo logs.
+
+
+## Prioridad actual — negocio, 12/12/2026
+
+Fernando pidió posponer depuración y métricas internas. La portada ahora muestra
+ventas históricas, cancelaciones, unidades, evolución mensual y productos/países.
+Definiciones, límites y reproducción: [BUSINESS-DASHBOARD.md](BUSINESS-DASHBOARD.md).
+Las pantallas de calidad permanecen separadas. Logs/OpenTelemetry quedan para otra
+etapa; no agregar infraestructura antes de entender estas métricas de negocio.
