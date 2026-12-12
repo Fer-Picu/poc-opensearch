@@ -7,12 +7,14 @@ import requests
 
 from scripts.ingest import local_url
 from scripts.evaluate_search import RESULT_INDEX
+from scripts.search_quality_story import product_titles, story_panels
 
 DASHBOARD = 'online-retail-weekly-sales-category'
 PATTERN = 'search-quality-evaluations'
 
 
-def install(dashboards_url, report):
+def install(dashboards_url, report, search_url="http://127.0.0.1:19200"):
+    stories = story_panels(report, product_titles(search_url, report))
     root = local_url(dashboards_url)
     run = report['run_id']
     with requests.Session() as session:
@@ -30,7 +32,9 @@ def install(dashboards_url, report):
         folder = Path('local/dashboard-backups'); folder.mkdir(parents=True, exist_ok=True)
         export = request('POST', '/api/saved_objects/_export', json={
             'objects': [{'type': 'dashboard', 'id': DASHBOARD}], 'includeReferencesDeep': True})
-        backup = folder / f'{run}.ndjson'
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+        backup = folder / f'{run}-{stamp}.ndjson'
         if not backup.exists():
             backup.write_text(export.text)
         # Preserve the sales dashboard once, without overwriting an existing archive.
@@ -115,11 +119,23 @@ def install(dashboards_url, report):
         panel('sq-timing','Tiempos de evaluación · una muestra por consulta, no benchmark',table([
             metric('1','avg','took_ms','Media took ms'),metric('2','avg','latency_ms','Media HTTP ms'),
             terms('3','variant')]),0,58,48,9)
-        put('dashboard', DASHBOARD, {'title':'Calidad de búsqueda — catálogo histórico',
+        put('dashboard', 'search-quality-technical', {'title':'Calidad de búsqueda — detalle técnico',
             'description':'Evaluación offline de búsquedas; reemplaza la vista principal de ventas (archivada).',
             'panelsJSON':json.dumps(panels),'optionsJSON':json.dumps({'useMargins':True,'hidePanelTitles':False}),
             'version':1,'timeRestore':False,
             'kibanaSavedObjectMeta':{'searchSourceJSON':json.dumps({'query':{'language':'kuery','query':''},'filter':[]})}},references)
+        panels, references = [], []
+        for story in stories:
+            panel(story['id'], story['title'], {'type':'markdown',
+                'params':{'markdown':story['markdown'],'openLinksInNewTab':True},'aggs':[]},
+                story['x'], story['y'], story['w'], story['h'])
+        put('dashboard', DASHBOARD, {'title':'Calidad de búsqueda — qué mejoró y qué falta',
+            'description':'Comparación con ejemplos de productos y decisiones pendientes. Evaluación guardada, no tráfico real.',
+            'panelsJSON':json.dumps(panels),
+            'optionsJSON':json.dumps({'useMargins':True,'hidePanelTitles':False}),
+            'version':1,'timeRestore':False,
+            'kibanaSavedObjectMeta':{'searchSourceJSON':json.dumps({
+                'query':{'language':'kuery','query':''},'filter':[]})}},references)
         print(f'{root}/app/dashboards#/view/{DASHBOARD}')
 
 
@@ -127,8 +143,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report',type=Path)
     parser.add_argument('--dashboards-url',default='http://127.0.0.1:15601')
+    parser.add_argument('--search-url',default='http://127.0.0.1:19200')
     args=parser.parse_args()
-    install(args.dashboards_url,json.loads(args.report.read_text()))
+    install(args.dashboards_url,json.loads(args.report.read_text()),args.search_url)
 
 
 if __name__ == '__main__':

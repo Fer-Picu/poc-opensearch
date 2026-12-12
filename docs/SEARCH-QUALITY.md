@@ -125,3 +125,25 @@ inspeccionada en navegador y los 13 casos repetidos por HTTP sobre el Service de
 Kubernetes con igualdad de IDs y orden respecto al candidato. Readiness y Swagger
 responden 200. Imagen desplegada: `3d56981c2dba950c0a8911e770d05069d588a202`.
 Los conteos conservan 3.360 productos y 203.422 transacciones.
+
+## Portada orientada a decisiones — 12/12/2026
+
+La portada ahora responde qué mejoró y qué falta: 4 consultas mejoraron, 1
+retrocedió en ranking y 8 quedaron iguales. Hay 11/11 consultas con producto
+esperado encontrado entre los primeros 10 (antes 7/11). No se presenta el 13/13
+de controles aprobados como si todos los resultados fueran primeros o relevantes.
+
+La comparación reúne antes y después en una tabla, resuelve los nombres de
+productos desde los snapshots evaluados y muestra los códigos junto al retroceso
+`85123a`. Los enlaces de cada consulta permiten repetirla en la API actual;
+la tabla sigue siendo una foto de la evaluación guardada. Las métricas MRR y
+los tiempos se conservan en el dashboard `search-quality-technical`, enlazado
+desde la portada. Las tarjetas narrativas no responden a filtros globales; esto
+se indica en su sección de alcance.
+
+La instalación conserva exports fechados antes de modificar objetos y usa
+`scripts/search_quality_story.py` para interpretar la comparación. Requiere
+port-forwards de administración de OpenSearch (19200) y Dashboards (15601),
+además de los snapshots del reporte. No cambia el analyzer, la API, el ranking
+ni los datos de productos. Verificación: recuento 4/1/8, identificación del
+retroceso aunque `passed=1`, nombres resueltos y revisión visual de la portada.
