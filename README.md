@@ -1,8 +1,35 @@
-# Retail analytics — OpenSearch PoC
+# Catalog search and retail analytics — OpenSearch lab
 
-Source code for a local lab; this repository does not host a public dashboard.
+A Python/FastAPI search API deployed on local Kubernetes, backed by a validated
+historical product projection and OpenSearch business dashboards. The project
+focuses on correctness, explainable search behavior, and recoverable deployment.
+It is a local portfolio lab, not a publicly hosted or production service.
 
 Portfolio: https://fer-picu.github.io/#portfolio
+
+## Engineering evidence
+
+| Capability | Implemented evidence | Scope limit |
+| --- | --- | --- |
+| Data integrity | Pinned source, stable document IDs, per-item Bulk validation, field and total reconciliation | Historical January–June 2011 sample: 203,422 invoice lines |
+| Search | 3,360-product projection, strict mapping, custom analyzer, weighted `multi_match`, versioned alias promotion | 13 offline evaluation cases; no production relevance claim |
+| API and containers | FastAPI contracts, non-root image, Service DNS, probes, commit identification, tested configuration rollback | One local kind node; no HA or public endpoint |
+| Business analytics | Defined sales/cancellation metrics, monthly trends, product/country rankings | No margin, cash collection, or conversion data |
+| CI | Workflow for unit/HTTP and isolated OpenSearch integration | Remote execution unverified; deployment remains manual |
+| Event architecture | RabbitMQ proposal with failure scenarios and acceptance criteria | Not implemented or deployed |
+
+Recorded verification results are dated in the guides; they are not continuous
+health checks. Existing dashboard UI labels remain Spanish; repository documentation
+is in English.
+
+## Documentation
+
+- [Run the API, diagnose failures, and map responsibilities to AWS](docs/API-KUBERNETES.md).
+- [Business metrics: definitions, limitations, and reproduction](docs/BUSINESS-DASHBOARD.md).
+- [Search mapping, evaluation, and archived quality dashboards](docs/SEARCH-QUALITY.md).
+- [Tests, CI scope, and a reversible regression exercise](docs/HITO-1-VALIDACION.md).
+- [RabbitMQ: proposed event indexing and failure demonstrations](docs/RABBITMQ-EVENT-INDEXING.md).
+- [Project handoff and dated delivery evidence](docs/CONTINUAR-API-KUBERNETES.md).
 
 ## Business dashboard
 
@@ -29,7 +56,7 @@ The pipeline selects a full calendar month and stores one document per invoice l
 
 ```mermaid
 flowchart TB
-    dataset["UCI Online Retail / Hugging Face<br/>January 2011 invoice lines"]
+    dataset["UCI Online Retail / Hugging Face<br/>January–June 2011 invoice lines"]
 
     subgraph machine["Your computer"]
         browser["Browser<br/>127.0.0.1:15601"]
@@ -76,12 +103,13 @@ The importer runs on the host through loopback port-forwards, not as a Kubernete
 2. **The importer validates and indexes documents.** It checks the S3 round-trip
    checksum, uses stable source-row document IDs and inspects every Bulk API result.
 3. **OpenSearch indexes; Dashboards queries.** Transactions are available in Dev Tools.
-   Discover and visualization panels can be configured manually; saved objects are not provisioned by this repository.
+   The business dashboard is provisioned by `scripts/business_dashboard.py`;
+   search evaluation has separate report installers.
 
 Kubernetes runs and connects the containers; Docker hosts the kind node. This
 lab runs locally and makes no AWS deployment. Its OpenSearch data survives pod
 replacement, but deleting the kind cluster deletes its local storage. ELK remains
-outside this architecture until a second stage.
+outside the current scope.
 
 ## Step 1: minimal local Kubernetes configuration
 
@@ -383,8 +411,8 @@ adjustments/cancellations and are not proof of settled revenue or profit. For a
 sales-only view filter `line_type: sale` and review `quality_flags`; do not equate
 cancellation line percentage with an order cancellation rate.
 
-The saved index pattern `online-retail-transactions` and dashboard
-`Online Retail — evolución semanal` were created manually in the original local lab.
+The saved index pattern `online-retail-transactions` and
+the original weekly-sales view were created manually in the initial lab.
 The current replacement is installed with `python -m scripts.business_dashboard`;
 see [the business dashboard guide](docs/BUSINESS-DASHBOARD.md). To explore your own load, use
 `invoice_date` as the time field and an absolute January–June 2011 range; the
@@ -438,23 +466,34 @@ curl 'http://127.0.0.1:18000/products?q=tea&country=United%20Kingdom&limit=5'
 curl 'http://127.0.0.1:18000/products/47580'
 ```
 
-`q` searches the description and gives an exact product-code match a higher
-score. `country` and `product_id` are exact filters. `offset` and `limit` are
+`q` searches the v2 title, description variants, and inferred color fields,
+with description fallback for v1 compatibility. Exact and normalized product-code
+matches receive explicit boosts. `country` and `product_id` are exact filters. `offset` and `limit` are
 bounded for the demo; the API does not expose unbounded deep pagination. The
 service returns generic 503 errors when the backend is unavailable and exposes
 `/health/live` and `/health/ready` for health checks, plus `/version` for the image commit. It is a local demo,
 without authentication, TLS or public hosting.
 
-This projection is the first search-oriented step for the ATG-style job brief:
-it demonstrates mappings, query construction, filters, deterministic ordering,
+This projection demonstrates mappings, query construction, filters, deterministic ordering,
 versioned reindexing and a small REST boundary. It does not claim production
 relevance tuning, RabbitMQ-driven updates, observability or high availability.
-The user confirmed that local AWS API emulation is required. The first
-service is S3 for the filtered dataset, confirmed by the user.
+Local AWS API emulation is limited to S3 for filtered dataset samples.
 Moto Server (Apache-2.0) implements the S3 lab in `k8s/s3.yaml`. It is a test
 emulator, not a full AWS replica.
 A future EKS deployment and Amazon OpenSearch Service are distinct architectures.
 Confirm the target service's supported engine version before claiming compatibility.
+
+## RabbitMQ extension: proposed, not implemented
+
+RabbitMQ could decouple catalog changes from indexing: a producer publishes an
+update, a worker applies it to OpenSearch, and the API continues serving searches.
+The portfolio value would come from proving duplicate handling, out-of-order
+updates, crash recovery, bounded retries, and safe coexistence with batch rebuilds.
+
+The [design and demonstration plan](docs/RABBITMQ-EVENT-INDEXING.md) includes an
+event example, architecture diagram, failure scenarios, acceptance evidence, and
+an AWS mapping. Start with synthetic updates in an isolated index. No broker or
+worker is deployed, and the current dataset is not a live change stream.
 
 ## Sources
 

@@ -1,8 +1,12 @@
-# Hito 1: contrato de búsqueda y CI
+# Milestone 1: search contract and CI validation
 
-## Reproducir
+This records the first testing milestone. Container packaging and Kubernetes
+probes were subsequently completed; see [the deployment guide](API-KUBERNETES.md).
+The filename is retained to preserve existing links.
 
-Desde la raíz del worktree, con Python 3.13:
+## Reproduce
+
+From the repository root with Python 3.13:
 
 ```bash
 python3.13 -m venv .venv
@@ -10,8 +14,8 @@ python3.13 -m venv .venv
 .venv/bin/python -m pytest -q -m 'not integration'
 ```
 
-Para integración local, verificar primero el contexto y abrir un port-forward de
-administración en una terminal separada si no hay uno activo en 19200:
+For local integration, inspect the cluster and open an administrative tunnel in
+another terminal if port 19200 is not already forwarded:
 
 ```bash
 kubectl --context kind-poc-opensearch -n catalog-search get pods,svc
@@ -22,35 +26,34 @@ kubectl --context kind-poc-opensearch -n catalog-search port-forward --address 1
 OPENSEARCH_TEST_URL=http://127.0.0.1:19200 .venv/bin/python -m pytest -q
 ```
 
-Sin `OPENSEARCH_TEST_URL`, la integración se omite explícitamente. Con la variable
-presente, una conexión fallida hace fallar el test; no se oculta como skip. No se
-descarga el dataset. Sólo se crean dos productos sintéticos en un índice único
-`test-search-<uuid>` con alias propio. El finally elimina ese índice concreto.
-Si el proceso se interrumpe por fuerza, puede quedar ese recurso de prueba:
-inspeccionarlo antes de eliminar su nombre exacto; nunca borrar con comodines.
+Without `OPENSEARCH_TEST_URL`, integration is explicitly skipped. When set, a
+connection failure fails the test rather than silently skipping it. No dataset
+download is required. Synthetic products use a unique `test-search-<uuid>` index
+and their own alias. Cleanup removes only that index. A forcibly interrupted run
+may leave its test index behind: inspect and remove only its exact name.
 
-## Qué demuestra cada capa
+## What each layer proves
 
-- `test_search_api.py`: forma del DSL de consulta; no demuestra respuestas HTTP
-  ni la interpretación del analyzer por OpenSearch.
-- `test_search_http.py`: validación de entradas, filtros, paginación, respuestas,
-  timeout, conexión fallida, resultados parciales y probes con backend controlado.
-  Un producto ausente devuelve 404; un índice ausente devuelve 503.
-- `test_index_products.py`: proyección reproducible, exclusiones, validación de
-  muestras y bloqueo del cambio de alias ante bulk/conteo/refresh fallidos.
-- `test_search_integration.py`: mapping y analyzer reales, alias, búsqueda textual,
-  código exacto, filtros y paginación por el contrato HTTP usando OpenSearch real.
+- `test_search_api.py`: query DSL construction, not HTTP behavior or real analysis.
+- `test_search_http.py`: inputs, filters, pagination, responses, timeouts,
+  connection failures, partial results, and probes with a controlled backend.
+  A missing product returns 404; an unavailable index returns 503.
+- `test_index_products.py`: deterministic projection, exclusions, sample validation,
+  and prevention of alias promotion after Bulk, count, or refresh failures.
+- `test_search_integration.py`: real mapping, analysis, aliases, text and exact-code
+  search, filters, and HTTP pagination against OpenSearch.
 
-Liveness responde sin consultar OpenSearch. Readiness consulta el alias de
-productos. Todavía no son probes de Kubernetes: eso se valida en el hito 3.
+Liveness is independent of OpenSearch. Readiness checks the product alias.
+Both are now connected to Kubernetes probes; that validation happened after this
+initial milestone.
 
-## Ejercicio de falla reversible
+## Reversible regression exercise
 
-Antes de ejecutarlo, predecir: si el publicador ignora un error de bulk, ¿qué
-impide publicar un snapshot incompleto cuando el conteo simulado coincide?
+Predict the outcome: if the publisher ignores a Bulk error, what prevents
+publishing an incomplete snapshot when the simulated count still matches?
 
-Este comando cambia la función únicamente en memoria y debe terminar con código
-1 y un test fallido (`DID NOT RAISE`):
+The following changes only the function in process memory. It should exit with
+code 1 and a failing test (`DID NOT RAISE`):
 
 ```bash
 .venv/bin/python - <<'PY'
@@ -61,20 +64,23 @@ raise SystemExit(pytest.main(['-q', 'tests/test_index_products.py', '-k', 'bulk'
 PY
 ```
 
-Recuperación: ejecutar normalmente las pruebas en un proceso nuevo. No hay
-archivos ni recursos Kubernetes que restaurar.
+Recover by running the normal suite in a new process. No files or Kubernetes
+resources need restoring:
 
 ```bash
 .venv/bin/python -m pytest -q -m 'not integration'
 ```
 
-Explicar después: ¿por qué un HTTP 200 del bulk no garantiza que todas sus
-operaciones hayan salido bien? ¿Qué verifica el conteo? ¿Qué comprueba la prueba
-real que el transporte simulado no puede comprobar?
+Explain why Bulk HTTP 200 does not guarantee every item succeeded, what a count
+check proves, and what the real-backend test covers that a mock cannot.
 
-## Estado y próximo paso
+## Recorded evidence and remaining limits
 
-Validación local del 11/12/2026: 67 passed, una advertencia de deprecación de
-TestClient/httpx. Workflow de GitHub preparado, aún sin ejecución remota.
-Próximo hito: separar configuración/constantes de la API de los importadores,
-crear imagen mínima no-root y probarla antes de agregar el Deployment.
+On 2026-12-11, milestone 1 recorded 67 passing tests and a TestClient/httpx
+deprecation warning. Later deployment and search-quality work recorded 80 and
+84 passing tests respectively; these are dated results, not a fresh run.
+
+`.github/workflows/ci.yml` defines unit/HTTP checks and isolated OpenSearch
+integration. A remote GitHub Actions run has not been verified. The current
+workflow does not build the API image or deploy to the local cluster. Image
+building and deployment use the manual script documented in the deployment guide.

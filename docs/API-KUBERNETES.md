@@ -1,52 +1,51 @@
-# API en Kubernetes: ejecutar, entender y crecer
+# Search API on Kubernetes: run, diagnose, and grow
 
-## Recorrido de una búsqueda
+## Follow a search request
 
 ```mermaid
 flowchart LR
-    U[Swagger o curl en el host] -->|port-forward 18000 a 8000| S[Service search-api]
-    subgraph K[kind local / catalog-search]
-      S --> P[Pod: contenedor FastAPI]
-      D[Deployment: mantiene una réplica] -.-> P
+    U[Swagger or curl on the host] -->|port-forward 18000 to 8000| S[Service search-api]
+    subgraph K[Local kind / catalog-search]
+      S --> P[Pod: FastAPI container]
+      D[Deployment: maintains one replica] -.-> P
       C[ConfigMap: OPENSEARCH_URL] -.-> P
-      P -->|HTTP interno opensearch:9200| O[Service OpenSearch]
+      P -->|Internal HTTP opensearch:9200| O[OpenSearch Service]
       O --> E[OpenSearch StatefulSet]
-      E --> V[PVC: índices persistentes]
+      E --> V[PVC: persistent indices]
     end
 ```
 
-La imagen contiene Python, las dependencias de consulta y `search_api`. Un
-contenedor es una ejecución de esa imagen; dentro corre Uvicorn en el puerto
-8000. El Pod aloja ese contenedor. El Deployment conserva la cantidad de réplicas
-solicitada y gestiona reemplazos. El Service identifica los Pods disponibles;
-la API encuentra OpenSearch por DNS interno. El port-forward es un túnel local
-para acceder al laboratorio; la API no lo usa para consultar OpenSearch.
+The image packages Python, query dependencies, and `search_api`. A container runs
+that image; Uvicorn listens on port 8000 inside it. A Pod hosts the container. The
+Deployment manages replicas and replacements, and the Service routes to available
+Pods. The API resolves OpenSearch through internal DNS. The host port-forward is
+only an access tunnel; it is not part of the API-to-OpenSearch connection.
 
-La API no tiene datos persistentes propios. El índice de productos y el de
-transacciones viven en OpenSearch. Su PVC sobrevive a reemplazos del Pod; este
-almacenamiento local se pierde si se elimina el cluster kind.
+The API has no persistent application data of its own. Products and transactions
+live in OpenSearch. Its PVC survives Pod replacement, but deleting this kind
+cluster destroys its local storage.
 
-## Construir y desplegar
+## Build and deploy
 
-Desde la raíz del repositorio, con cambios confirmados en Git:
+From the repository root, with changes committed to Git:
 
 ```bash
 ./scripts/deploy_api.sh
 ```
 
-El script etiqueta la imagen con el commit completo, la carga en kind, aplica
-ConfigMap/Service/Deployment y espera el rollout. Usa siempre el contexto
-`kind-poc-opensearch` y namespace `catalog-search`. No recrea infraestructura ni
-carga datasets. `imagePullPolicy: Never` requiere cargar la imagen local antes;
-es una decisión de este laboratorio, no la política para un registry AWS.
+The script tags the image with the full commit, loads it into kind, applies the
+ConfigMap/Service/Deployment, and waits for rollout. It targets context
+`kind-poc-opensearch`, namespace `catalog-search`. It does not recreate
+infrastructure or load datasets. `imagePullPolicy: Never` requires preloading the
+image; this is a local lab choice, not a policy for an AWS registry.
 
-Abrir un túnel en otra terminal, si no hay uno activo en ese puerto:
+Open a tunnel in another terminal unless the port is already forwarded:
 
 ```bash
 kubectl --context kind-poc-opensearch -n catalog-search port-forward --address 127.0.0.1 service/search-api 18000:8000
 ```
 
-Abrir http://127.0.0.1:18000/docs y ejecutar `GET /products` con `q=tea`.
+Open http://127.0.0.1:18000/docs and run `GET /products` with `q=tea`.
 
 ```bash
 curl -fsS http://127.0.0.1:18000/version
@@ -55,25 +54,23 @@ kubectl --context kind-poc-opensearch -n catalog-search get pods,svc
 kubectl --context kind-poc-opensearch -n catalog-search logs deployment/search-api --tail=20
 ```
 
-`/version` identifica el commit de la imagen. Los logs registran plantilla de ruta,
-status y duración HTTP; no registran consultas completas ni códigos de producto.
-`took_ms` mide el trabajo reportado por OpenSearch; no incluye todo el viaje HTTP.
-Las dependencias están fijadas en `requirements-api.lock`; la imagen base usa
-`python:3.13-slim`, una etiqueta mutable. Para reproducir exactamente también la
-base, fijar su digest en una iteración posterior.
+`/version` identifies the image commit. Request logs include route templates,
+status, and duration, without full queries or product codes. OpenSearch `took_ms`
+is backend-reported execution time, not end-to-end HTTP latency.
+Dependencies are pinned in `requirements-api.lock`; the `python:3.13-slim` base
+tag is mutable. Pinning its digest remains a reproducibility improvement.
 
-## Diagnóstico y recuperación
+## Diagnose and recover
 
-Antes de cada ejercicio, predecir qué debería cambiar. Ejecutar uno por vez.
+Predict the outcome before each exercise; run one at a time.
 
-**Reemplazo de proceso.** Eliminar únicamente un Pod de `search-api` usando su
-nombre exacto, obtenido con `get pods -l app=search-api`. El Deployment crea otro.
-El índice no cambia. Un port-forward ligado al Pod anterior puede finalizar:
-volver a abrirlo después del reemplazo.
+**Process replacement.** Obtain the exact API Pod name with
+`get pods -l app=search-api` and delete only that Pod. The Deployment replaces it;
+the index is unaffected. A port-forward attached to the previous Pod may stop
+and need reopening. This is a proposed exercise, not a recorded validation.
 
-**Dependencia inaccesible sin tocar OpenSearch.** La siguiente configuración
-apunta a un puerto cerrado del propio Pod. La nueva réplica debe seguir viva,
-pero no estar Ready. El rollout conserva la réplica anterior disponible.
+**Unavailable dependency without stopping OpenSearch.** Point a new API replica
+at a closed port inside its own Pod:
 
 ```bash
 kubectl --context kind-poc-opensearch -n catalog-search set env deployment/search-api OPENSEARCH_URL=http://127.0.0.1:1
@@ -83,99 +80,82 @@ kubectl --context kind-poc-opensearch -n catalog-search logs deployment/search-a
 kubectl --context kind-poc-opensearch -n catalog-search get events --sort-by=.lastTimestamp
 ```
 
-Liveness consulta `/health/live`; readiness consulta el alias de productos.
-Para verificar ambos en la réplica fallida, usar su nombre exacto:
+Liveness checks `/health/live`; readiness checks the product alias. Replace
+`FAILED_POD` with the exact failing replica name:
 
 ```bash
-kubectl --context kind-poc-opensearch -n catalog-search exec POD_FALLIDO -- python -c 'import httpx; print([(p, httpx.get("http://127.0.0.1:8000"+p).status_code) for p in ["/health/live", "/health/ready"]])'
+kubectl --context kind-poc-opensearch -n catalog-search exec FAILED_POD -- python -c 'import httpx; print([(p, httpx.get("http://127.0.0.1:8000"+p).status_code) for p in ["/health/live", "/health/ready"]])'
 ```
 
-Esperado: 200 y 503, sin reinicios continuos. Restaurar inmediatamente:
+Expected: 200 and 503, without repeated process restarts. The previous healthy
+replica remains available during the rollout. Restore immediately:
 
 ```bash
 kubectl --context kind-poc-opensearch -n catalog-search rollout undo deployment/search-api
 kubectl --context kind-poc-opensearch -n catalog-search rollout status deployment/search-api --timeout=180s
 ```
 
-El undo restaura la plantilla del Deployment, no una ConfigMap editada por fuera.
-Para cambiar ConfigMap, reaplicar la configuración correcta y ejecutar un
-`rollout restart deployment/search-api`: las variables se leen al iniciar el Pod.
-Para una versión de imagen defectuosa se puede usar el mismo rollback, siempre
-que la revisión y la imagen anterior sigan disponibles en el nodo.
+This configuration-failure exercise was verified on 2026-12-11. `undo` restores
+the Deployment template, not an independently edited ConfigMap. After correcting
+a ConfigMap, use `rollout restart deployment/search-api`: environment variables
+are read at Pod startup. Rolling back a defective image also requires the old
+revision and image to remain available. Image-failure testing is still pending.
+API rollback and OpenSearch alias rollback are separate operations.
 
-## Cómo se traslada este aprendizaje a AWS
+## Map the responsibilities to AWS
 
-Esto es una propuesta de evolución; no hay recursos AWS desplegados.
+This is a proposed migration, with no AWS resources deployed.
 
-| Responsabilidad | Laboratorio actual | Posible destino AWS |
+| Responsibility | Current lab | Possible AWS destination |
 | --- | --- | --- |
-| Guardar la imagen | Docker local y carga con kind | ECR, registro de imágenes |
-| Orquestar la API | Deployment y Service en kind | EKS si querés conservar Kubernetes |
-| Ejecutar contenedores | Nodo kind dentro de Docker | Capacidad EC2 o Fargate según plataforma y requisitos |
-| Alternativa de orquestación | Kubernetes | ECS, con definición de tarea y servicio propios |
-| Motor de búsqueda | OpenSearch con PVC local | Amazon OpenSearch Service privado, tras validar compatibilidad |
-| Objetos del dataset | Moto, emulación S3 | S3 con permisos y persistencia reales |
+| Store images | Local Docker and kind image loading | ECR |
+| Orchestrate the API | kind Deployment and Service | EKS to retain Kubernetes |
+| Run containers | kind node inside Docker | EC2 or Fargate, depending on platform and requirements |
+| Alternative orchestration | Kubernetes | ECS task definitions and services |
+| Search engine | OpenSearch with local PVC | Private Amazon OpenSearch Service, after compatibility checks |
+| Dataset objects | Moto S3 emulation | S3 with real persistence and access policies |
 
-ECR guarda imágenes, EKS ofrece Kubernetes y ECS es otra opción de orquestación.
-Fargate proporciona cómputo sin administrar servidores; no reemplaza el registro
-ni es sinónimo de Kubernetes. Fuentes: [servicios de contenedores AWS](https://aws.amazon.com/containers/)
-y [Fargate FAQ](https://aws.amazon.com/fargate/faqs/).
+ECR stores images, EKS provides Kubernetes, and ECS offers another orchestration
+model. Fargate supplies compute without managing servers; it is not a registry
+or a synonym for Kubernetes. See [AWS containers](https://aws.amazon.com/containers/)
+and [Fargate FAQ](https://aws.amazon.com/fargate/faqs/).
 
-Para aprender Kubernetes, el camino coherente es entender este Deployment y luego
-evaluar EKS. Para alojar una API sin necesitar Kubernetes, evaluar ECS con Fargate.
-No hace falta implementar ambas alternativas. En ambos casos faltaría diseñar
-red privada, identidad y permisos, TLS, entrada de tráfico, secretos cuando sean
-necesarios, monitoreo, backups y costos. La API actual no firma peticiones SigV4:
-un destino con autorización IAM necesitaría adaptar el cliente; cambiar sólo la
-URL no completa esa migración. También se debe comprobar la versión soportada
-del motor y el mapping. Ver [OpenSearch Service](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/what-is.html)
-y [dominios en VPC](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html).
+For Kubernetes learning, understand this Deployment before evaluating EKS. For
+hosting an API without a Kubernetes requirement, evaluate ECS with Fargate.
+There is no need to implement both. A real migration still needs private
+networking, identity, TLS, ingress, secrets where required, monitoring, backups,
+and a cost estimate. The current client does not sign SigV4 requests: changing
+the URL alone is insufficient for an IAM-authorized endpoint. Validate supported
+engine versions and mappings against [OpenSearch Service](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/what-is.html)
+and its [VPC guidance](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html).
 
-El siguiente crecimiento funcional puede ser un worker de indexación separado:
-API para lecturas, cola para eventos y worker para escrituras. Se escala cada
-proceso por su propia carga. Primero resolver duplicados, orden y reintentos;
-no agregar una cola sólo para sumar un servicio. Esta etapa sigue pendiente.
+A separate indexing worker is the proposed functional extension. Reads stay in
+FastAPI; RabbitMQ buffers updates; workers own indexing. See the
+[RabbitMQ design and failure demonstrations](RABBITMQ-EVENT-INDEXING.md).
 
-## Recorrido práctico con las métricas del dashboard
+## Understand the business dashboard boundary
 
-Revisión viva del 11/12/2026: el dashboard `Online Retail — evolución semanal`
-contiene un panel de suma de `line_amount_gbp`, agrupada por semana y
-`product_category`, filtrando `line_type: sale`. Guarda el rango enero–junio de
-2011. No contiene métricas operativas de FastAPI.
+The [business dashboard](BUSINESS-DASHBOARD.md) queries transactions directly from
+OpenSearch. Swagger queries the product projection through FastAPI. Searching for
+`tea` does not generate a sale or change historical sales totals.
 
-1. Abrir [Swagger](http://127.0.0.1:18000/docs), ejecutar `/products` con `q=tea`
-   y `limit=3`. `total=52` cuenta productos que coinciden; no ventas ni facturas.
-2. Observar el log de esa ruta:
-   `kubectl --context kind-poc-opensearch -n catalog-search logs deployment/search-api --since=2m | grep 'route=/products '`.
-   El status y `duration_ms` describen la operación de la API.
-3. Abrir [el dashboard](http://127.0.0.1:15601/app/dashboards#/view/online-retail-weekly-sales-category).
-   Mantener enero–junio de 2011. Su consulta va desde Dashboards a OpenSearch,
-   sin pasar por FastAPI. No esperar que una búsqueda en Swagger aumente ventas.
+Recorded totals for January–June 2011:
 
-Valores comprobados por agregación directa en ese período:
-
-| Clasificación de línea | Cantidad de líneas | Suma de importes GBP |
+| Line classification | Lines | Signed amount, GBP |
 | --- | ---: | ---: |
-| sale | 197.408 | 3.868.017,820 |
-| cancellation | 3.766 | -353.726,610 |
-| adjustment | 2.248 | 134.702,531 |
-| Total | 203.422 | 3.648.993,741 |
+| sale | 197,408 | 3,868,017.820 |
+| cancellation | 3,766 | -353,726.610 |
+| adjustment | 2,248 | 134,702.531 |
+| Total | 203,422 | 3,648,993.741 |
 
-Son importes históricos del dataset, no ingresos cobrados ni beneficio.
-Las cancelaciones cuentan líneas, no pedidos completos cancelados. El panel
-actual muestra sólo `sale`; por eso no debe reconciliarse con la suma de las tres
-clasificaciones sin aplicar el mismo filtro.
+These are historical source amounts, not collected revenue or profit.
+Cancellation lines are not complete canceled orders. Categories are excluded
+from the current dashboard: 1,623 sale lines containing COFFEE were incorrectly
+classified as `fees` by the FEE substring heuristic. Monetary totals are unchanged;
+category correction requires a controlled data migration.
 
-**Problema confirmado:** 1.623 líneas `sale` cuya descripción contiene COFFEE
-figuran como categoría `fees`, por la coincidencia de FEE dentro de COFFEE en
-`scripts/ingest_retail.py`. Por ejemplo, KENSINGTON COFFEE SET. El total monetario
-no cambia, pero el desglose por categorías no es fiable hasta corregir y migrar
-los datos de forma controlada. Esta revisión no alteró índices ni paneles.
-
-**Muestra operativa puntual:** la búsqueda devolvió HTTP 200, 52 coincidencias y
-3 elementos; cliente 65,5 ms, middleware FastAPI 15,6 ms y OpenSearch `took_ms=6`.
-La duración del cliente incluye transporte y port-forward; el middleware mide
-hasta obtener la respuesta de la aplicación, no toda la entrega al cliente.
-No se puede obtener un percentil p95, tasa de errores o capacidad a partir de
-esta única petición. Los logs existen, pero no se están recolectando en un
-backend de métricas ni visualizando en el dashboard actual.
+A single recorded request returned HTTP 200, 52 matches, and 3 items: client
+65.5 ms, FastAPI middleware 15.6 ms, OpenSearch `took_ms=6`. These are historical
+samples, not a latency percentile or capacity benchmark. Client time includes
+transport and the tunnel; middleware time does not measure complete delivery to
+the client. Logs exist, but centralized telemetry and OpenTelemetry are deferred.

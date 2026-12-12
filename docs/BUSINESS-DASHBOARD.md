@@ -1,56 +1,61 @@
-# Dashboard de negocio
+# Business dashboard
 
-Portada: http://127.0.0.1:15601/app/dashboards#/view/online-retail-weekly-sales-category
+Open: http://127.0.0.1:15601/app/dashboards#/view/online-retail-weekly-sales-category
 
-Responde cuánto se vendió, cómo evolucionó y qué productos y países aportaron
-más importe. Fuente: `online-retail-transactions-v1`, enero–junio de 2011.
-No representa actividad actual, dinero cobrado ni beneficio.
+The dashboard answers how much was sold, how sales changed over time, and which
+products and countries contributed most. Source: `online-retail-transactions-v1`,
+January–June 2011. It does not represent current activity, collected cash, or profit.
+Existing UI labels remain Spanish; this change translates repository documentation.
 
-## Definiciones y validación
+## Definitions and validation
 
-Comprobación contra OpenSearch el 12/12/2026, semestre completo:
+Direct OpenSearch verification on 2026-12-12, full six-month period:
 
-| Métrica | Cálculo | Resultado |
-|---|---|---:|
-| Ventas | Suma `line_amount_gbp`, `line_type=sale` | 3.868.017,820 GBP |
-| Cancelaciones | Misma suma, `line_type=cancellation`, con signo | −353.726,610 GBP |
-| Ajustes | Misma suma, `line_type=adjustment`, separado | 134.702,531 GBP |
-| Unidades vendidas | Suma `quantity`, `line_type=sale` | 2.140.449 |
+| Metric | Calculation | Result |
+| --- | --- | ---: |
+| Sales amount | Sum `line_amount_gbp`, `line_type=sale` | GBP 3,868,017.820 |
+| Cancellations | Same sum, `line_type=cancellation`, retaining sign | GBP -353,726.610 |
+| Adjustments | Same sum, `line_type=adjustment`, shown separately | GBP 134,702.531 |
+| Units on sale lines | Sum `quantity`, `line_type=sale` | 2,140,449 |
 
-Los indicadores redondean importes a dos decimales; el origen admite tres.
-Cancelaciones no es una tasa de pedidos cancelados ni prueba de un reembolso.
-No se presentan margen, cobros o conversión: faltan costes, pagos y navegación.
-Se excluyen categorías por el error conocido de clasificación FEE/COFFEE.
+Headline amounts round to two decimals; the source supports three. Cancellation
+amount is neither an order cancellation rate nor proof of a refund. Costs,
+payments, and browsing events are unavailable, so margin, cash collection, and
+conversion are not reported. Categories are excluded because of the known
+FEE/COFFEE classification error.
 
-Los gráficos consultan el índice y responden al período y filtros del dashboard.
-El período inicial es el semestre en UTC; el navegador puede mostrar los límites
-en su zona local. Comparar meses completos: un rango parcial recorta importes.
-El tooltip mensual muestra variación respecto al mes anterior visible.
-Los rankings consideran ventas; cada producto conserva su código y una descripción
-reciente dentro del período. Los países no indican disponibilidad comercial actual.
+Charts query the index and respond to the dashboard period and filters. The saved
+initial period covers the six months in UTC; a browser may display boundaries in
+local time. Compare full months: partial ranges truncate amounts. The monthly
+sales tooltip compares each month with the previous visible month.
+Rankings include sales only. Products retain their code and a recent description
+within the selected period. Countries do not indicate current stock or shipping
+availability.
 
-Se verificó visualmente el filtro de junio: ventas 738.751,87 GBP,
-cancelaciones −70.616,78 GBP y 389.826 unidades.
+The June filter was visually verified: sales GBP 738,751.87, cancellations
+GBP -70,616.78, and 389,826 units. These checks are recorded evidence, not a claim
+that the service is permanently running.
 
-## Reproducir
+## Reproduce
 
-Con Dashboards accesible en 15601 y las transacciones cargadas:
+With Dashboards available on port 15601 and transactions already loaded:
 
 ```bash
 .venv/bin/python -m scripts.business_dashboard
 ```
 
-El instalador exporta una copia previa a `local/dashboard-backups/` (ignorado por
-Git), conserva la portada anterior en `search-quality-archive` y reutiliza la URL
-principal. No modifica transacciones, productos ni API. La pantalla técnica sigue
-en `search-quality-technical`; logs/OpenTelemetry quedan para otra etapa.
+The installer exports the previous dashboard to `local/dashboard-backups/`
+(ignored by Git), preserves the previous quality view as `search-quality-archive`,
+and reuses the main URL. It changes no transaction data, products, or API code.
+Technical evaluation remains at `search-quality-technical`; logs and
+OpenTelemetry are deferred.
 
-Después de reiniciar el equipo, esperar los Pods y restablecer el acceso local:
+After restarting the computer, wait for Pods and restore local access:
 
 ```bash
 kubectl --context kind-poc-opensearch -n catalog-search rollout status deployment/dashboards
 kubectl --context kind-poc-opensearch -n catalog-search port-forward svc/dashboards 15601:5601 --address=127.0.0.1
 ```
 
-Abrir la URL de portada sin parámetros antiguos de fecha: `now-15m` no encuentra
-transacciones de 2011. La portada guarda el período histórico correcto.
+Open the main URL without old time parameters: `now-15m` cannot find 2011
+transactions. The saved dashboard restores the historical range.
