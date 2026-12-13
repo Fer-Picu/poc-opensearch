@@ -24,7 +24,7 @@ installed service: [event indexing proposal](RABBITMQ-EVENT-INDEXING.md).
 - Repository: https://github.com/Fer-Picu/poc-opensearch.
 - Kubernetes context: `kind-poc-opensearch`; kind cluster: `poc-opensearch`.
 - Namespace: `catalog-search`.
-- Use `codex/` branches and preserve unrelated working-tree changes.
+- Use short-lived feature branches and preserve unrelated working-tree changes.
 - Verify Git remote and identity before publishing; do not modify the portfolio site as part of this lab.
 - Keep datasets, credentials, kubeconfig, logs, and runtime artifacts out of Git.
 - Preserve the existing cluster, namespace, PVCs, indices, and previous snapshots.
